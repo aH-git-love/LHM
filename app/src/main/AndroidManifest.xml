@@ -6,6 +6,7 @@
 
     <application
         android:name=".App"
+        android:usesCleartextTraffic="true"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -21,6 +22,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".FsActivity"
+            android:exported="false"
+            android:label="浏览文件系统" />
 
         <activity
             android:name=".ThemeActivity"

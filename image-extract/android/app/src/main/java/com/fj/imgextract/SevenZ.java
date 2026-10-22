@@ -499,8 +499,14 @@ final class SevenZ {
             int pid = buf.read();
             if (pid < 0 || pid == END) break;
             long size = readUInt64F(buf);
+            if (size < 0 || size > (16L << 20))
+                throw new IOException("7z 头字段长度异常: " + size);
             byte[] data = new byte[(int) size];
-            for (int i = 0; i < size; i++) data[i] = (byte) buf.read();
+            for (int i = 0; i < size; i++) {
+                int v = buf.read();
+                if (v < 0) throw new IOException("7z 头字段截断");
+                data[i] = (byte) v;
+            }
             ByteArrayInputStream d = new ByteArrayInputStream(data);
             if (pid == DUMMY) continue;
             if (pid == EMPTY_STREAM) {

@@ -65,8 +65,10 @@ final class ProtoReader {
 
     byte[] readBytes() throws IOException {
         long len = readVarint();
-        if (len < 0 || len > Integer.MAX_VALUE || pos + len > end)
-            throw new IOException("length-delimited 越界 len=" + len);
+        // 先算剩余长度再比较，避免 pos + len 溢出 int
+        long remain = (long) end - pos;
+        if (len < 0 || len > remain || len > Integer.MAX_VALUE)
+            throw new IOException("length-delimited 越界 len=" + len + " 剩 " + remain);
         byte[] r = new byte[(int) len];
         System.arraycopy(b, pos, r, 0, (int) len);
         pos += (int) len;

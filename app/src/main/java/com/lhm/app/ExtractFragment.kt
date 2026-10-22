@@ -1,12 +1,9 @@
 package com.lhm.app
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +16,7 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.fj.imgextract.DesktopCore
+import com.fj.imgextract.FsBrowser
 import com.fj.imgextract.RangeClient
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -33,6 +31,10 @@ import java.util.concurrent.Executors
  *
  * 和桌面版跑的是同一套 [DesktopCore]（payload / LP / zip / tar / 7z / sparse / 分区表 / 文件系统），
  * 只是把 JTable 换成了 RecyclerView，把 Worker 换成了单线程 Executor。
+ *
+ * 两条路：
+ *   1. 条目提取 —— 打包/容器里的文件，勾选批量导出
+ *   2. 文件浏览 —— 进分区看目录树，见 [FsActivity]
  */
 class ExtractFragment : Fragment() {
 
@@ -48,18 +50,30 @@ class ExtractFragment : Fragment() {
     private lateinit var adapter: EntryAdapter
     private lateinit var btnExtract: MaterialButton
 
+    private lateinit var unitBox: View
+    private lateinit var unitRecycler: RecyclerView
+    private lateinit var unitAdapter: UnitAdapter
+    private lateinit var btnBrowseWhole: MaterialButton
+
     private val worker = Executors.newSingleThreadExecutor()
     private var core: DesktopCore? = null
-    /** 当前过滤后的条目（adapter 用的就是这份） */
+    private var sourceText = ""
     private var shown: List<DesktopCore.Entry> = emptyList()
     private var filter: String = ""
 
-    private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        val uri: Uri = res.data?.data ?: return@registerForActivityResult
-        editUrl.setText(uri.toString())
-        parse()
-    }
+    private val pickFile =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode != android.app.Activity.RESULT_OK) return@registerForActivityResult
+            val uri: Uri = res.data?.data ?: return@registerForActivityResult
+            try {
+                requireContext().contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            editUrl.setText(uri.toString())
+            parse()
+        }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, s: Bundle?): View =
         inflater.inflate(R.layout.fragment_extract, container, false)
@@ -77,22 +91,34 @@ class ExtractFragment : Fragment() {
         layoutTools = view.findViewById(R.id.layoutTools)
         recycler = view.findViewById(R.id.recycler)
         btnExtract = view.findViewById(R.id.btnExtract)
+        unitBox = view.findViewById(R.id.unitBox)
+        unitRecycler = view.findViewById(R.id.unitRecycler)
+        btnBrowseWhole = view.findViewById(R.id.btnBrowseWhole)
 
         adapter = EntryAdapter { refreshButton() }
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = adapter
 
+        unitAdapter = UnitAdapter { unit -> openUnit(unit) }
+        unitRecycler.layoutManager = LinearLayoutManager(requireContext())
+        unitRecycler.adapter = unitAdapter
+
         btnParse.setOnClickListener { parse() }
         btnLocal.setOnClickListener {
-            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            pickFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        }
+        btnBrowseWhole.setOnClickListener {
+            if (core != null) {
+                startActivity(FsActivity.intentFor(requireContext(), sourceText, -1))
             }
-            pickFile.launch(i)
         }
 
         view.findViewById<View>(R.id.btnAll).setOnClickListener {
-            adapter.setAll { it.dir.not() }
+            adapter.setAll { true }
             refreshButton()
         }
         view.findViewById<View>(R.id.btnNone).setOnClickListener {
@@ -105,17 +131,11 @@ class ExtractFragment : Fragment() {
         }
         btnExtract.setOnClickListener { extractSelected() }
 
-        (view.findViewById<View>(R.id.chipBoot)).setOnClickListener { quick("boot") }
-        (view.findViewById<View>(R.id.chipImg)).setOnClickListener { quick(".img") }
-        (view.findViewById<View>(R.id.chipPayload)).setOnClickListener { quick("payload") }
-        (view.findViewById<View>(R.id.chipSuper)).setOnClickListener { quick("super") }
-        (view.findViewById<View>(R.id.chipAll)).setOnClickListener { quick("") }
-
-        editUrl.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
+        view.findViewById<View>(R.id.chipBoot).setOnClickListener { quick("boot") }
+        view.findViewById<View>(R.id.chipImg).setOnClickListener { quick(".img") }
+        view.findViewById<View>(R.id.chipPayload).setOnClickListener { quick("payload") }
+        view.findViewById<View>(R.id.chipSuper).setOnClickListener { quick("super") }
+        view.findViewById<View>(R.id.chipAll).setOnClickListener { quick("") }
     }
 
     override fun onDestroyView() {
@@ -131,31 +151,30 @@ class ExtractFragment : Fragment() {
             toast("先填个直链或选个本地文件")
             return
         }
+        sourceText = raw
         Log.i(TAG, "parse start: $raw")
         busy(true, "连接中…")
         showStatus("正在打开源…")
 
         worker.execute {
             try {
-                val disk = DesktopCore.open(raw)
+                val disk = Source.open(requireContext(), raw)
                 val label = if (raw.startsWith("http")) raw else File(raw).name
                 runOnUi { showStatus("已连接 ${RangeClient.humanSize(disk.size())}，解析中…") }
 
                 val c = DesktopCore({ line -> runOnUi { showStatus(line) } }, requireContext().cacheDir)
                 c.load(disk, label)
-
                 Log.i(TAG, "parse ok: kind=${c.kind} entries=${c.entries.size} units=${c.units.size}")
+
                 runOnUi {
                     core = c
                     filter = ""
                     rebind()
+                    bindUnits(c.units)
                     busy(false, "解析完成")
                     showStatus(
                         "${c.kind} · ${c.entries.size} 个条目 · ${c.units.size} 个可浏览单元"
                     )
-                    if (c.entries.isEmpty() && c.units.isEmpty()) {
-                        showStatus("这个源没有可提取条目（可能是不支持的格式）")
-                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "parse fail", e)
@@ -165,6 +184,22 @@ class ExtractFragment : Fragment() {
                 }
             }
         }
+    }
+
+    // ================= 可浏览单元 =================
+
+    private fun bindUnits(units: List<FsBrowser.Unit>) {
+        unitAdapter.submit(units)
+        val show = units.isNotEmpty()
+        unitBox.visibility = if (show) View.VISIBLE else View.GONE
+        view?.findViewById<View>(R.id.tvUnitLabel)?.visibility =
+            if (show) View.VISIBLE else View.GONE
+        btnBrowseWhole.visibility = if (units.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun openUnit(u: FsBrowser.Unit) {
+        val idx = core?.units?.indexOf(u) ?: -1
+        startActivity(FsActivity.intentFor(requireContext(), sourceText, idx))
     }
 
     // ================= 列表 =================
@@ -178,14 +213,16 @@ class ExtractFragment : Fragment() {
         val c = core ?: return
         val f = filter.lowercase(Locale.ROOT)
         shown = if (f.isEmpty()) c.entries.filter { !it.dir }
-        else c.entries.filter { !it.dir && (it.name.lowercase(Locale.ROOT).contains(f) ||
-                it.note.lowercase(Locale.ROOT).contains(f)) }
+        else c.entries.filter {
+            !it.dir && (it.name.lowercase(Locale.ROOT).contains(f) ||
+                    it.note.lowercase(Locale.ROOT).contains(f))
+        }
 
         adapter.submit(shown)
         val visible = shown.isNotEmpty()
         recycler.visibility = if (visible) View.VISIBLE else View.GONE
-        layoutTools.visibility = if (c.entries.isNotEmpty()) View.VISIBLE else View.GONE
-        tvListLabel.visibility = if (c.entries.isNotEmpty()) View.VISIBLE else View.GONE
+        layoutTools.visibility = if (visible) View.VISIBLE else View.GONE
+        tvListLabel.visibility = if (visible) View.VISIBLE else View.GONE
         tvListLabel.text = if (f.isEmpty()) "条目 · ${shown.size}"
         else "条目 · $f · ${shown.size}"
         refreshButton()
@@ -200,7 +237,7 @@ class ExtractFragment : Fragment() {
     // ================= 提取 =================
 
     private fun extractSelected() {
-        val c = core ?: return
+        core ?: return
         val targets = adapter.checkedEntries()
         if (targets.isEmpty()) {
             toast("先勾选要提取的条目")
@@ -230,6 +267,7 @@ class ExtractFragment : Fragment() {
                     }
                 } catch (ex: Exception) {
                     bad++
+                    Log.e(TAG, "extract fail: ${e.name}", ex)
                     runOnUi { tvStatus.text = "失败 ${e.baseName()}: ${ex.message}" }
                 }
             }
@@ -237,37 +275,33 @@ class ExtractFragment : Fragment() {
                 busy(false, "完成")
                 progressBar.isIndeterminate = true
                 showStatus("提取完成: $ok 成功" + if (bad > 0) "，$bad 失败" else "")
-                logResult(dir, ok)
+                if (ok > 0) shareResult(dir)
             }
         }
     }
 
-    private fun logResult(dir: File, count: Int) {
-        if (count <= 0) return
-        toast("已保存到 ${dir.name}")
+    private fun shareResult(dir: File) {
         try {
             val files = dir.listFiles()?.filter { it.isFile && it.length() > 0 }.orEmpty()
             if (files.isEmpty()) return
-            val uris = ArrayList<Uri>()
-            files.forEach {
-                uris.add(FileProvider.getUriForFile(requireContext(),
-                    "${requireContext().packageName}.fileprovider", it))
+            val uris = files.map {
+                FileProvider.getUriForFile(requireContext(),
+                    "${requireContext().packageName}.fileprovider", it)
             }
-            val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            val send = Intent(
+                if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+            ).apply {
                 type = "*/*"
                 if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris[0])
-                else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                else putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(send, "分享提取结果"))
         } catch (_: Exception) {
-            // 分享失败不影响已提取的文件
         }
     }
 
     // ================= UI 小工具 =================
-
-    private fun busied(b: Boolean) = busy(b, if (b) "处理中…" else "就绪")
 
     private fun busy(on: Boolean, text: String) {
         btnParse.isEnabled = !on
@@ -311,12 +345,12 @@ class ExtractFragment : Fragment() {
         fun newInstance() = ExtractFragment()
     }
 
-    // ================= Adapter =================
+    // ================= 条目 Adapter =================
 
     private class EntryAdapter(val onChange: () -> Unit) : RecyclerView.Adapter<EntryAdapter.VH>() {
 
         private val data = ArrayList<DesktopCore.Entry>()
-        private val checked = HashSet<Int>()   // 用 Entry.index 保持稳定
+        private val checked = HashSet<Int>()
 
         fun submit(list: List<DesktopCore.Entry>) {
             data.clear()
@@ -348,11 +382,9 @@ class ExtractFragment : Fragment() {
             val size: TextView = v.findViewById(R.id.tvSize)
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val v = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_extract, parent, false)
-            return VH(v)
-        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+            VH(LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_extract, parent, false))
 
         override fun getItemCount(): Int = data.size
 
@@ -370,9 +402,46 @@ class ExtractFragment : Fragment() {
                 if (isChecked) checked.add(e.index) else checked.remove(e.index)
                 onChange()
             }
-            h.itemView.setOnClickListener {
-                h.cb.isChecked = !h.cb.isChecked
+            h.itemView.setOnClickListener { h.cb.isChecked = !h.cb.isChecked }
+        }
+    }
+
+    // ================= 单元 Adapter =================
+
+    private class UnitAdapter(val onClick: (FsBrowser.Unit) -> Unit) :
+        RecyclerView.Adapter<UnitAdapter.VH>() {
+
+        private val data = ArrayList<FsBrowser.Unit>()
+
+        fun submit(list: List<FsBrowser.Unit>) {
+            data.clear()
+            data.addAll(list)
+            notifyDataSetChanged()
+        }
+
+        class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val name: TextView = v.findViewById(R.id.tvName)
+            val info: TextView = v.findViewById(R.id.tvInfo)
+            val size: TextView = v.findViewById(R.id.tvSize)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+            VH(LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_unit, parent, false))
+
+        override fun getItemCount() = data.size
+
+        override fun onBindViewHolder(h: VH, position: Int) {
+            val u = data[position]
+            h.name.text = u.name
+            h.info.text = buildString {
+                append(u.kind)
+                append(" · ")
+                append(if (u.fsType.isNullOrEmpty()) "未知" else u.fsType)
+                if (!u.note.isNullOrEmpty()) append(" · ").append(u.note)
             }
+            h.size.text = RangeClient.humanSize(u.size)
+            h.itemView.setOnClickListener { onClick(data[position]) }
         }
     }
 }

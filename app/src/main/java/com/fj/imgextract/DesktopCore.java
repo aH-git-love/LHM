@@ -1,6 +1,7 @@
 package com.fj.imgextract;
 
 import java.io.File;
+import java.util.Locale;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -42,9 +43,52 @@ public class DesktopCore {
             writer.writeTo(out);
         }
 
+        /**
+         * 落盘用的安全文件名。
+         *
+         * 镜像里的条目名是外部数据，可能是 "../../x"、"a\\b"、".."、"CON" 这类，
+         * 直接 new File(dir, name) 在 Windows 上会被反斜杠拆成子路径（Zip Slip），
+         * 也可能是 "." / ".." 指到父目录。这里统一收口：
+         *   - 同时按 '/' 和 '\\' 取最后一段
+         *   - 去掉控制字符 / 冒号等 Windows 不认的字符
+         *   - "." ".." 空名 一律变 file
+         *   - 结尾的点或空格补下划线（Windows 会自动吃掉）
+         *   - 超长（>120 字符）截断但保留扩展名
+         */
+        private static final java.util.Set<String> WIN_RESERVED =
+                new java.util.HashSet<>(java.util.Arrays.asList(
+                        "CON", "PRN", "AUX", "NUL",
+                        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"));
+
         public String baseName() {
             int i = name.lastIndexOf('/');
-            return i < 0 ? name : name.substring(i + 1);
+            int j = name.lastIndexOf('\\');
+            int k = Math.max(i, j);
+            String b = k < 0 ? name : name.substring(k + 1);
+
+            StringBuilder sb = new StringBuilder(b.length());
+            for (int p = 0; p < b.length(); p++) {
+                char c = b.charAt(p);
+                if (c < 0x20 || c == 0x7F) continue;              // 控制字符
+                if (c == ':' || c == '*' || c == '?' || c == '"'
+                        || c == '<' || c == '>' || c == '|') continue;  // Windows 非法
+                sb.append(c);
+            }
+            b = sb.toString().trim();
+
+            if (b.isEmpty() || ".".equals(b) || "..".equals(b)) b = "file";
+            if (WIN_RESERVED.contains(b.toUpperCase(Locale.ROOT))) b = "_" + b;
+            if (b.endsWith(".") || b.endsWith(" ")) b = b + "_";
+            if (b.length() > 120) {
+                int dot = b.lastIndexOf('.');
+                if (dot > 0 && b.length() - dot <= 16) {
+                    b = b.substring(0, 120 - (b.length() - dot)) + b.substring(dot);
+                } else {
+                    b = b.substring(0, 120);
+                }
+            }
+            return b;
         }
     }
 
