@@ -1,0 +1,428 @@
+package com.fj.imgextract;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 桌面端共享内核: 把一个镜像源 (直链或本地文件) 展开成可提取条目清单。
+ * Android 端和桌面端走同一套 LpMetadata / OtaPayload / TarGz / ZipArchive / SparseImage。
+ */
+public class DesktopCore {
+
+    /** 一条可提取条目。 */
+    public static class Entry {
+        public final String name;      // 显示名 (含容器前缀)
+        public final String group;     // payload / super / zip / tar / 7z / disk
+        public final long size;
+        public final boolean dir;
+        public final String note;      // fs 类型 / ops 数 / extent 说明
+        private final Writer writer;
+        public int index = -1;
+
+        public interface Writer {
+            void writeTo(File out) throws Exception;
+        }
+
+        Entry(String name, String group, long size, boolean dir, String note, Writer w) {
+            this.name = name;
+            this.group = group;
+            this.size = size;
+            this.dir = dir;
+            this.note = note == null ? "" : note;
+            this.writer = w;
+        }
+
+        public void extractTo(File out) throws Exception {
+            File parent = out.getParentFile();
+            if (parent != null) parent.mkdirs();
+            writer.writeTo(out);
+        }
+
+        public String baseName() {
+            int i = name.lastIndexOf('/');
+            return i < 0 ? name : name.substring(i + 1);
+        }
+    }
+
+    public interface Log {
+        void log(String s);
+    }
+
+    public final List<Entry> entries = new ArrayList<>();
+    /** 可做文件级浏览的单元: 分区表分区 / LP 动态分区 / VHD / 整个镜像。 */
+    public final List<FsBrowser.Unit> units = new ArrayList<>();
+    /** 当前内容视图 (sparse 解包后; 供 LP 分区切片用)。 */
+    public RangeClient.Disk viewDisk;
+    public String kind = "";
+    public RangeClient.Disk source;
+    public String sourceLabel = "";
+    private final Log log;
+    private final File tmpDir;
+
+    public DesktopCore(Log log, File tmpDir) {
+        this.log = log;
+        this.tmpDir = tmpDir;
+    }
+
+    // ============ 打开 ============
+    public static RangeClient.Disk open(String target) throws IOException {
+        String t = target.trim();
+        if (t.startsWith("http://") || t.startsWith("https://")) return new RangeClient.RemoteDisk(t);
+        File f = new File(t);
+        if (!f.isFile()) throw new IOException("文件不存在: " + t);
+        return new RangeClient.FileDisk(f.getPath());
+    }
+
+    // ============ 展开 ============
+    public void load(RangeClient.Disk d, String label) throws Exception {
+        source = d;
+        sourceLabel = label;
+        entries.clear();
+        log.log("镜像: " + label + "  " + RangeClient.humanSize(d.size()));
+        byte[] h = d.read(0, 6);
+        if (isCrAU(h)) {
+            kind = "payload";
+            log.log("识别: OTA payload (CrAU)");
+            expandPayload(d, "", true);
+            return;
+        }
+        if (isSparse(h)) {
+            kind = "sparse";
+            log.log("识别: Android Sparse");
+            SparseImage sp = new SparseImage(d);
+            log.log("  逻辑大小 " + RangeClient.humanSize(sp.size()));
+            viewDisk = sp;
+            if (isLp(sp)) {
+                expandLp(sp, "super/", true);
+                collectLpUnits(sp);
+            } else if (isErofs(sp)) {
+                kind = "erofs";
+                units.add(new FsBrowser.Unit("整个镜像", "whole", 0, sp.size(), "erofs", "sparse 内 erofs"));
+            } else {
+                collectDiskUnits(sp);
+            }
+            return;
+        }
+        if (isZip(h)) {
+            kind = "zip";
+            log.log("识别: ZIP");
+            ZipArchive z = new ZipArchive(d);
+            expandZip(z, d, "", true);
+            return;
+        }
+        if (tarLike(d, h)) {
+            kind = "tar";
+            expandTar(d, "", true);
+            return;
+        }
+        if (isLp(d)) {
+            kind = "super";
+            log.log("识别: LP super (未压缩)");
+            viewDisk = d;
+            expandLp(d, "super/", true);
+            collectLpUnits(d);
+            return;
+        }
+        if (isSevenZ(d)) {
+            kind = "7z";
+            log.log("识别: 7z");
+            expand7z(d, "", true);
+            return;
+        }
+        if (isErofs(d)) {
+            kind = "erofs";
+            viewDisk = d;
+            log.log("识别: erofs (裸分区镜像)");
+            units.add(new FsBrowser.Unit("整个镜像", "whole", 0, d.size(), "erofs", ""));
+            return;
+        }
+        // 分区表 / VHD / VHDX / ext4 / fat32 / ntfs 裸镜像
+        viewDisk = d;
+        String fsProbe = FsBrowser.probe(d, 0);
+        if (!"unknown".equals(fsProbe)) {
+            kind = fsProbe;
+            log.log("识别: " + fsProbe + " 裸镜像");
+            units.add(new FsBrowser.Unit("整个镜像", "whole", 0, d.size(), fsProbe, ""));
+            return;
+        }
+        collectDiskUnits(d);
+        if (!units.isEmpty()) {
+            for (FsBrowser.Unit u : units) {
+                if ("partition".equals(u.kind) && (u.fsType == null || u.fsType.isEmpty()
+                        || "unknown".equals(u.fsType))) {
+                    u.fsType = FsBrowser.probe(d, u.start);
+                }
+            }
+            kind = "disk";
+            log.log("识别: 磁盘分区表, 分区 " + units.size() + " 个");
+            for (int i = 0; i < units.size(); i++) {
+                FsBrowser.Unit u = units.get(i);
+                log.log("  [" + i + "] " + u.name + "  " + RangeClient.humanSize(u.size)
+                        + "  " + u.fsType + "  " + u.note);
+            }
+            return;
+        }
+        // 最后兜底: 整盘当 FS 再试一次
+        String t = FsBrowser.probe(d, 0);
+        if (!"unknown".equals(t)) {
+            kind = t;
+            viewDisk = d;
+            log.log("识别: " + t + " 裸镜像");
+            units.add(new FsBrowser.Unit("整个镜像", "whole", 0, d.size(), t, ""));
+            return;
+        }
+        log.log("识别: 未识别的容器 (前 6 字节 " + hex(h) + ")");
+    }
+
+    private void expandPayload(RangeClient.Disk d, String prefix, boolean showLog) throws Exception {
+        OtaPayload p = new OtaPayload(d);
+        if (showLog) log.log("  block_size=" + p.blockSize + ", 分区 " + p.partitions.size()
+                + ", blobs " + RangeClient.humanSize(d.size() - p.blobsStart));
+        for (OtaPayload.Partition pt : p.partitions) {
+            final String n = pt.name;
+            entries.add(new Entry(prefix + n + ".img", "payload", pt.size, false,
+                    pt.ops.size() + " ops", out -> {
+                try (OutputStream os = new FileOutputStream(out)) {
+                    p.extractPartition(n, os);
+                }
+            }));
+        }
+    }
+
+    private void expandLp(RangeClient.Disk view, String prefix, boolean showLog) throws Exception {
+        LpMetadata lp = new LpMetadata(view, 0);
+        if (showLog) log.log("  动态分区 " + lp.partitions.size());
+        for (LpMetadata.DynamicPartition dp : lp.partitions) {
+            final LpMetadata.DynamicPartition d0 = dp;
+            String note = dp.fsType;
+            if (!dp.isLinear()) note += (note.isEmpty() ? "" : " ") + dp.extentStart.length + " extent";
+            entries.add(new Entry(prefix + dp.name + ".img", "super", dp.size, dp.size == 0, note, out -> {
+                try (OutputStream os = new FileOutputStream(out)) {
+                    if (d0.isLinear()) {
+                        long done = 0;
+                        while (done < d0.size) {
+                            int want = (int) Math.min(1 << 20, d0.size - done);
+                            byte[] b = view.read(d0.physOffset + done, want);
+                            if (b.length == 0) break;
+                            os.write(b);
+                            done += b.length;
+                        }
+                    } else {
+                        lp.extract(d0, os);
+                    }
+                }
+            }));
+        }
+    }
+
+    private void expandZip(ZipArchive z, RangeClient.Disk container, String prefix, boolean showLog) throws Exception {
+        if (showLog) log.log("  条目 " + z.entries.size());
+        for (int i = 0; i < z.entries.size(); i++) {
+            ZipArchive.ZEntry ze = z.entries.get(i);
+            final int idx = i;
+            final ZipArchive zz = z;
+            String lower = ze.name.toLowerCase();
+            boolean isDir = ze.name.endsWith("/");
+            String note = "";
+            if (lower.endsWith("payload.bin")) note = "内嵌 payload";
+            else if (lower.endsWith("super.img")) note = "内嵌 super";
+            entries.add(new Entry(prefix + ze.name, "zip", ze.size, isDir, note, out -> {
+                try (OutputStream os = new FileOutputStream(out)) {
+                    zz.extract(idx, os);
+                }
+            }));
+            // 只对 payload.bin / super.img 做一层内联展开, 避免无谓落盘
+            if (z.isStored(i) && (lower.endsWith("payload.bin") || lower.endsWith("super.img"))) {
+                try {
+                    SliceDisk sl = new SliceDisk(container, z.dataOffset(i), ze.size);
+                    if (lower.endsWith("payload.bin")) {
+                        expandPayload(sl, prefix + ze.name + "/", false);
+                    } else {
+                        RangeClient.Disk v = isSparse(sl.read(0, 4)) ? new SparseImage(sl) : sl;
+                        if (isLp(v)) expandLp(v, prefix + ze.name + "/", false);
+                    }
+                    log.log("  展开内嵌 " + ze.name + " (STORED 零落盘)");
+                } catch (Exception e) {
+                    log.log("  内嵌 " + ze.name + " 展开失败: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    private void expandTar(RangeClient.Disk container, String prefix, boolean showLog) throws Exception {
+        byte[] m = container.read(0, 2);
+        boolean gz = m.length >= 2 && (m[0] & 0xFF) == 0x1F && (m[1] & 0xFF) == 0x8B;
+        TarGz tar = new TarGz(container, gz);
+        if (showLog) log.log("  tar 条目 " + tar.entries().size() + (gz ? " (gzip 顺序流)" : ""));
+        for (int i = 0; i < tar.entries().size(); i++) {
+            TarGz.Entry te = tar.entries().get(i);
+            final TarGz.Entry t0 = te;
+            String lower = te.name.toLowerCase();
+            String note = "";
+            if (lower.endsWith("payload.bin")) note = "内嵌 payload";
+            else if (lower.endsWith("super.img")) note = "内嵌 super";
+            entries.add(new Entry(prefix + te.name, "tar", te.size, te.dir, note, out -> {
+                tar.extractToFile(t0, out);
+            }));
+            if (!gz && !te.dir && (lower.endsWith("payload.bin") || lower.endsWith("super.img"))) {
+                try {
+                    SliceDisk sl = new SliceDisk(container, te.dataOff, te.size);
+                    if (lower.endsWith("payload.bin")) expandPayload(sl, prefix + te.name + "/", false);
+                    else if (isLp(sl)) expandLp(sl, prefix + te.name + "/", false);
+                    log.log("  展开内嵌 " + te.name + " (未压缩 tar 切片)");
+                } catch (Exception e) {
+                    log.log("  内嵌 " + te.name + " 展开失败: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    private void expand7z(RangeClient.Disk d, String prefix, boolean showLog) throws Exception {
+        SevenZ sz = new SevenZ(d);
+        int n = 0;
+        List<SevenZ.FEntry> files = sz.getFiles();
+        for (int i = 0; i < files.size(); i++) {
+            SevenZ.FEntry fe = files.get(i);
+            if (fe.emptystream) continue;
+            final int idx = i;          // extractFile 按 getFiles() 下标取
+            entries.add(new Entry(prefix + fe.name, "7z", fe.size, false, "", out -> {
+                try (OutputStream os = new FileOutputStream(out)) {
+                    sz.extractFile(idx, os);
+                }
+            }));
+            n++;
+        }
+        if (showLog) log.log("  7z 文件 " + n);
+    }
+
+    // ============ 探测 ============
+    private static boolean isCrAU(byte[] h) {
+        return h.length >= 4 && h[0] == 'C' && h[1] == 'r' && h[2] == 'A' && h[3] == 'U';
+    }
+
+    private static boolean isSparse(byte[] h) {
+        return h.length >= 4 && (h[0] & 0xFF) == 0x3A && (h[1] & 0xFF) == 0xFF
+                && (h[2] & 0xFF) == 0x26 && (h[3] & 0xFF) == 0xED;
+    }
+
+    private static boolean isZip(byte[] h) {
+        return h.length >= 4 && h[0] == 'P' && h[1] == 'K'
+                && (h[2] == 0x03 || h[2] == 0x05 || h[2] == 0x07);
+    }
+
+    private static boolean isSevenZ(RangeClient.Disk d) throws IOException {
+        byte[] m = d.read(0, 6);
+        return m.length == 6 && m[0] == 0x37 && m[1] == 0x7A && m[2] == (byte) 0xBC
+                && m[3] == (byte) 0xAF && m[4] == 0x27 && m[5] == 0x1C;
+    }
+
+    private static boolean tarLike(RangeClient.Disk d, byte[] h) throws IOException {
+        if (h.length >= 2 && (h[0] & 0xFF) == 0x1F && (h[1] & 0xFF) == 0x8B) return true;
+        byte[] m = d.read(257, 5);
+        return m.length >= 5 && new String(m).equals("ustar");
+    }
+
+    public static boolean isLp(RangeClient.Disk d) {
+        // LP geometry 可能不在 0 (super.img 常在 4096), 扫前 8MB 的 4096 对齐位置
+        long[] offs = {0, 4096, 8192, 16384, 1048576};
+        for (long o : offs) {
+            try {
+                byte[] b = d.read(o, 4);
+                if (b.length == 4 && (b[0] & 0xFF) == 0x67 && (b[1] & 0xFF) == 0x44
+                        && (b[2] & 0xFF) == 0x6C && (b[3] & 0xFF) == 0x61) return true;
+            } catch (IOException ignored) {
+            }
+        }
+        return false;
+    }
+
+    /** 当前磁盘视图 (LP 展开后指向 super 内容, 否则就是源)。 */
+    public RangeClient.Disk activeDisk() { return viewDisk != null ? viewDisk : source; }
+
+    /** LP 动态分区作为可浏览单元 (非连续分区标注不可浏览)。 */
+    private void collectLpUnits(RangeClient.Disk view) {
+        try {
+            LpMetadata lp = new LpMetadata(view, 0);
+            for (LpMetadata.DynamicPartition dp : lp.partitions) {
+                if (dp.size == 0) continue;
+                boolean ok = dp.isLinear();
+                units.add(new FsBrowser.Unit(dp.name, "lp", ok ? dp.physOffset : 0, dp.size,
+                        ok ? dp.fsType : "", ok ? "" : "非连续, 只能整体提取"));
+            }
+        } catch (Exception e) {
+            log.log("  LP 单元收集失败: " + e.getMessage());
+        }
+    }
+
+    /** 分区表 / VHD / VHDX。 */
+    private void collectDiskUnits(RangeClient.Disk d) {
+        try {
+            PartitionTable.Result pt = PartitionTable.parse(d);
+            if (pt == null || pt.parts == null || pt.parts.isEmpty()) return;
+            for (PartitionTable.Part p : pt.parts) {
+                String nm = (p.gptName != null && !p.gptName.isEmpty()) ? p.gptName : p.typeName();
+                units.add(new FsBrowser.Unit(nm, "partition", p.startByte(), p.size(), p.fsType,
+                        "#" + p.idx + " " + p.typeName() + (p.logical ? " (逻辑)" : "")));
+            }
+        } catch (Exception e) {
+            log.log("  分区表解析: " + e.getMessage());
+        }
+    }
+
+    /** 打开某个单元的文件系统 (不可浏览返回 null)。 */
+    public FsBrowser.Fs openFs(FsBrowser.Unit u) throws Exception {
+        if (u == null) return null;
+        RangeClient.Disk disk = activeDisk();
+        RangeClient.Disk view = disk;
+        long base = 0;
+        if ("vhd".equals(u.kind) || "vhdx".equals(u.kind)) {
+            Container.VhdView v = Container.VhdView.detect(disk);
+            if (v != null) { view = v; }
+            else {
+                Container.VhdxView vx = Container.VhdxView.detect(disk);
+                if (vx != null) { view = vx; }
+            }
+        } else if ("partition".equals(u.kind)) {
+            base = u.start;
+        } else if ("lp".equals(u.kind)) {
+            if ("非连续, 只能整体提取".equals(u.note)) return null;
+            view = new SliceDisk(disk, u.start, u.size);
+            base = 0;
+        }
+        String t = u.fsType;
+        if (t == null || t.isEmpty() || "unknown".equals(t)) t = FsBrowser.probe(view, base);
+        return FsBrowser.openAuto(view, base, t, u.name);
+    }
+
+    /** 整个镜像当 FS 打开 (erofs/ext4/...)。 */
+    public FsBrowser.Fs openWholeFs() throws Exception {
+        RangeClient.Disk d = activeDisk();
+        String t = FsBrowser.probe(d, 0);
+        if ("unknown".equals(t)) return null;
+        return FsBrowser.openAuto(d, 0, t, sourceLabel);
+    }
+
+    private static boolean lsSafe(RangeClient.Disk d) {
+        try { return isLp(d); } catch (Exception e) { return false; }
+    }
+
+    public static boolean isErofs(RangeClient.Disk d) {
+        try {
+            byte[] b = d.read(1024, 4);
+            return b.length == 4 && (b[0] & 0xFF) == 0xE2 && (b[1] & 0xFF) == 0xE1
+                    && (b[2] & 0xFF) == 0xF5 && (b[3] & 0xFF) == 0xE0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x ", x & 0xFF));
+        return sb.toString().trim();
+    }
+}

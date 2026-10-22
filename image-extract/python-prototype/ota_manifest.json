@@ -1,0 +1,44 @@
+[
+ {
+  "method": 0,
+  "usize": 1157,
+  "name": "META-INF/com/android/metadata",
+  "lho": 0,
+  "csize": 1157
+ },
+ {
+  "method": 0,
+  "usize": 942,
+  "name": "META-INF/com/android/metadata.pb",
+  "lho": 1226,
+  "csize": 942
+ },
+ {
+  "method": 0,
+  "usize": 651,
+  "name": "care_map.pb",
+  "lho": 2236,
+  "csize": 651
+ },
+ {
+  "method": 0,
+  "usize": 7916673085,
+  "name": "payload.bin",
+  "lho": 2934,
+  "csize": 7916673085
+ },
+ {
+  "method": 0,
+  "usize": 429,
+  "name": "payload_properties.txt",
+  "lho": 7916676086,
+  "csize": 429
+ },
+ {
+  "method": 8,
+  "usize": 1424,
+  "name": "META-INF/com/android/otacert",
+  "lho": 7916676573,
+  "csize": 990
+ }
+]

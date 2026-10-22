@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 提取结果落在 app 私有外部目录, 分享/查看都从这里取 -->
+    <external-files-path name="extract" path="." />
+    <files-path name="internal" path="." />
+</paths>
