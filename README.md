@@ -82,24 +82,33 @@ gradle assembleDebug --offline
 
 全平台免安装包，自带运行时，不用装 Java：
 
-| 平台 | 文件 | 大小 |
-|---|---|---|
-| Windows x64 | `ImgExtract-windows-x64.zip` | 30.2 MB |
-| Linux x64 | `ImgExtract-linux-x64.tar.gz` | 44.7 MB |
-| Linux aarch64 | `ImgExtract-linux-aarch64.tar.gz` | 43.9 MB |
-| macOS Intel | `ImgExtract-macos-x64.tar.gz` | 36.0 MB |
-| macOS Apple Silicon | `ImgExtract-macos-aarch64.tar.gz` | 40.9 MB |
-| 任意平台 | `ImgExtract.jar` | 159 KB（需 Java 17+） |
+每个平台**一个文件**，下载即用：
 
-Linux / macOS：
+| 平台 | 文件 | 用法 |
+|---|---|---|
+| Windows x64 | `ImgExtract-win64.exe` | **双击**。首次解压到 `%LOCALAPPDATA%\ImgExtract`，之后再双击秒开 |
+| Linux x64 | `ImgExtract-linux-x64.run` | `chmod +x` 后双击，或 `./ImgExtract-linux-x64.run` |
+| Linux aarch64 | `ImgExtract-linux-aarch64.run` | 同上，ARM 服务器 / 树莓派 |
+| macOS Intel | `ImgExtract-macos-x64.zip` | 解压得到 `ImgExtract.app`，拖进「应用程序」，双击 |
+| macOS Apple Silicon | `ImgExtract-macos-aarch64.zip` | 同上 |
+
+全部自带 JRE 17，**不用装 Java**。
 
 ```bash
-tar -xzf ImgExtract-linux-x64.tar.gz
-cd ImgExtract-linux-x64          # 解压出来的目录
-./ImgExtract super.img --units   # 启动器和 jre/bin/java 已是 755，不用 chmod
+# Linux / macOS
+chmod +x ImgExtract-linux-x64.run
+./ImgExtract-linux-x64.run super.img --units
+./ImgExtract-linux-x64.run              # 不带参数 = 图形界面
 ```
 
-Windows：解压 zip，跑 `ImgExtract.cmd`。
+macOS 如果提示「无法验证开发者」：
+
+```bash
+xattr -dr com.apple.quarantine ImgExtract.app
+```
+
+Windows 想装进开始菜单的人用 `ImgExtract-win64-setup.exe`（向导）或
+`ImgExtract-win64.msi`（`msiexec /i xxx.msi /qn` 静默批装）。
 
 自己打包五个平台：
 

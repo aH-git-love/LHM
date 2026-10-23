@@ -203,31 +203,57 @@ mkdir -p build/pkg && cp dist/ImgExtract.jar build/pkg/
 
 ---
 
-## 下载（全平台免安装）
+## 下载（一个平台一个文件）
 
-| 平台 | 文件 | 大小 | 需要装 Java |
-|---|---|---|---|
-| Windows x64 | `ImgExtract-windows-x64.zip` | 30.2 MB | 不用 |
-| Linux x64 | `ImgExtract-linux-x64.tar.gz` | 44.7 MB | 不用 |
-| Linux aarch64 | `ImgExtract-linux-aarch64.tar.gz` | 43.9 MB | 不用 |
-| macOS Intel | `ImgExtract-macos-x64.tar.gz` | 36.0 MB | 不用 |
-| macOS Apple Silicon | `ImgExtract-macos-aarch64.tar.gz` | 40.9 MB | 不用 |
-| 任意平台 | `ImgExtract.jar` | 159 KB | 需要 Java 17+ |
+| 平台 | 文件 | 用法 |
+|---|---|---|
+| Windows x64 | `ImgExtract-win64.exe` | **双击**，首次解压到 `%LOCALAPPDATA%\ImgExtract\app_<hash>`，之后秒开 |
+| Windows x64 | `ImgExtract-win64-setup.exe` | 想进开始菜单就双击这个，向导走完即可 |
+| Windows x64 | `ImgExtract-win64.msi` | `msiexec /i ImgExtract-win64.msi /qn` 静默批装 |
+| Linux x64 | `ImgExtract-linux-x64.run` | `chmod +x` 后双击或 `./ImgExtract-linux-x64.run` |
+| Linux aarch64 | `ImgExtract-linux-aarch64.run` | 同上，ARM 服务器 / 树莓派 |
+| macOS Intel | `ImgExtract-macos-x64.zip` | 里面是 `ImgExtract.app`，拖进应用程序，双击 |
+| macOS Apple Silicon | `ImgExtract-macos-aarch64.zip` | 同上 |
+| 任意平台 | `ImgExtract.jar` | 已经装了 Java 17+ 的人直接 `java -jar` |
 
-Linux / macOS：
+全部自带 JRE 17，不用装 Java。
 
-```bash
-tar -xzf ImgExtract-linux-x64.tar.gz
-cd ImgExtract-linux-x64
-./ImgExtract super.img --units
-./ImgExtract super.img --unit system_a --ls /
-./ImgExtract super.img --unit system_a --cat /system/build.prop
-./ImgExtract gui          # 图形界面
+### Windows
+
+双击 `ImgExtract-win64.exe`，第一次会解压（约 108 个文件）到
+`%LOCALAPPDATA%\ImgExtract\app_<hash>`，之后每次双击直接起 GUI。
+不装、不要管理员、不写注册表。
+
+命令行也走这个 exe：
+
+```
+ImgExtract-win64.exe super.img --units
+ImgExtract-win64.exe super.img --unit system_a --ls /
+ImgExtract-win64.exe super.img --unit system_a --cat /system/build.prop
 ```
 
-`ImgExtract` 和 `jre/bin/java` 在 tar 里已经是 755，解压直接能跑，不用 `chmod`。
+### Linux
 
-Windows：解压 zip，跑 `ImgExtract.cmd`，或把 `ImgExtract.cmd` 所在目录加进 PATH。
+```bash
+chmod +x ImgExtract-linux-x64.run
+./ImgExtract-linux-x64.run                 # 图形界面
+./ImgExtract-linux-x64.run super.img --units
+```
+
+首次运行解压到 `~/.local/share/ImgExtract/<hash>`，之后复用。
+删掉那个目录就回到首次运行状态。
+
+### macOS
+
+解压 zip 得到 `ImgExtract.app`，拖进「应用程序」，双击。
+
+第一次打开如果提示「无法验证开发者」：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/ImgExtract.app
+```
+
+或者 系统设置 → 隐私与安全性 → 仍要打开。
 
 ## 自己打包五个平台
 
@@ -244,9 +270,16 @@ bash package_all.sh    # 出五个平台的免安装包到 dist/
   只带 `java.base / java.desktop / java.net.http` 等必需模块
 - 其它架构从 Adoptium 拉官方 Temurin JRE 17（Linux/macOS 各两个架构）
 - JRE 里删掉 `jmods / legal / man / README / NOTICE`，Windows 包从 113 MB 降到 30 MB
-- tar 用 `mkdist_tar.py` 打：Windows 的 `chmod` 写不进 tar，可执行位会全丢，
-  所以按 POSIX 权限统一写（启动器和 `jre/bin/*` 给 755，其余 644，目录 755）
-- zip 用 `mkdist_zip.py` 打：避开 7z 在 MSYS 下的路径差异
+- Linux 的 `.run` 用 `mkdist_single2.py` 打：shell 头 + tar.gz，tar 的诗句位
+  由 python 显式写（Windows 的 `chmod` 写不进 tar）
+- macOS 的 `.zip` 里直接铺标准 `.app`（`Contents/{Info.plist,MacOS/ImgExtract,Resources}`），
+  可执行位靠 `ZipInfo.external_attr` 写，不依赖宿主机权限
+- Windows 单文件 exe 用 `mkdist_exe_cs.py`：系统自带 .NET 4 的 `csc` 编一个小启动器，
+  尾部拼 zip 载荷 + 8 字节长度 + `IMGEXT01` 魔数；启动器按长度切载荷，
+  不靠扫 zip 头（扫头会踩到 EOCD 偏移错）
+- `mkdist_iexpress.py` / `mkdist_portable.py` / `mkdist_ps.py` 是走过的弯路，留着不删：
+  IExpress 在非 ASCII 路径和 108 文件规模下会静默失败，PowerShell 单文件则在
+  `param()` 之后无法容忍二进制载荷
 
 ## 实测
 
@@ -270,6 +303,7 @@ ls -l ImgExtract                 -> -rwxr-xr-x
 
 | 版本 | 新增 |
 |---|---|
+| v1.5 | 单文件即用：Windows 双击 / Linux `.run` / macOS `.app` |
 | v1.4 | 全平台桌面版（Windows/Linux/macOS 五平台包） |
 | v1.3 | 整目录递归导出 + 解析/提取可取消 |
 | v1.2 | 手机端文件浏览 + 5 个安全修复 |
