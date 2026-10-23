@@ -135,6 +135,34 @@ ImgExtract.exe <源> --unit system_a --cat /system/build.prop
 ImgExtract.exe <源> --unit system_a --path /system --tree 2
 ```
 
+### 界面
+
+两端共用一套 Material 3 视觉，token 定义在 `app/src/main/res/values/colors.xml`，
+桌面端在 `M3` 类里逐一对应：
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `primary` | `#3563E9` | 主按钮（解析 / 提取选中 / 全都提取 / 打开） |
+| `primaryContainer` | `#DCE3FF` | 表格选中行 |
+| `surface` | `#FBF8FD` | 窗口底色 |
+| `surfaceContainer` | `#EFEDF4` | 卡片、导航栏 |
+| `surfaceContainerHigh` | `#E9E7EF` | 表头、芯片 |
+| `onSurface` | `#1A1B21` | 主文字 |
+| `onSurfaceVariant` | `#44474F` | 次要文字 |
+| `outline` / `outlineVariant` | `#74777F` / `#C4C6D0` | 描边 |
+| `error` | `#BA1A1A` | 取消 / 失败 |
+
+按钮分三级：filled、outlined、text。表格斑马纹用 `surfaceContainerLow`。
+中文字体按 微软雅黑 → 苹方 → Noto Sans CJK → 思源黑体 → 文泉驿 顺序探测。
+
+### 中断
+
+解析、提取、目录导出都能中途取消，两端同一套语义：
+
+- 手机端 `ExtractFragment.cancelWork()`：`worker.shutdownNow()` + `cancelled` 标记
+- 桌面端 `DesktopGui.cancelWork()`：`cancelled` 标记 + `SwingWorker.cancel()`
+- 逐项检查标记，日志区分「完成」和「已取消」
+
 ### 测试
 
 ```bash
@@ -152,3 +180,22 @@ bash tools/selftest/run_all.sh
 - [image-extract/python-prototype/README.md](image-extract/python-prototype/README.md) —— 原型脚本说明
 
 License: MIT，见 [image-extract/android/LICENSE](image-extract/android/LICENSE)。
+
+---
+
+## 隐私
+
+这个仓库里**没有任何个人身份信息**：
+
+- 提交者统一为 `fj-image-extract <fj-image-extract@users.noreply.github.com>`，
+  没有真实邮箱
+- 全部源码不含本机绝对路径、用户名、家目录
+- 历史提交经过重写，OTA 测试用的临时签名 URL 已清除，改由
+  `IMGEXTRACT_OTA_URL` 环境变量提供
+- APK 签名用调试密钥，口令走 `KS_PASS` 环境变量
+
+自查命令：
+
+```bash
+git log --all -p | grep -nE 'gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AWSAccessKeyId=[A-Za-z0-9]'
+```

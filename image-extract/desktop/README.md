@@ -303,6 +303,7 @@ ls -l ImgExtract                 -> -rwxr-xr-x
 
 | 版本 | 新增 |
 |---|---|
+| v1.6 | 桌面端合并 Material 3 视觉 + 补齐取消 + 历史敏感数据清除 |
 | v1.5 | 单文件即用：Windows 双击 / Linux `.run` / macOS `.app` |
 | v1.4 | 全平台桌面版（Windows/Linux/macOS 五平台包） |
 | v1.3 | 整目录递归导出 + 解析/提取可取消 |
