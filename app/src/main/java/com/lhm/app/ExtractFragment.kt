@@ -54,8 +54,13 @@ class ExtractFragment : Fragment() {
     private lateinit var unitRecycler: RecyclerView
     private lateinit var unitAdapter: UnitAdapter
     private lateinit var btnBrowseWhole: MaterialButton
+    private lateinit var btnCancel: MaterialButton
 
-    private val worker = Executors.newSingleThreadExecutor()
+    /** 解析/提取中途取消 */
+    @Volatile
+    private var cancelled = false
+
+    private var worker = Executors.newSingleThreadExecutor()
     private var core: DesktopCore? = null
     private var sourceText = ""
     private var shown: List<DesktopCore.Entry> = emptyList()
@@ -94,6 +99,8 @@ class ExtractFragment : Fragment() {
         unitBox = view.findViewById(R.id.unitBox)
         unitRecycler = view.findViewById(R.id.unitRecycler)
         btnBrowseWhole = view.findViewById(R.id.btnBrowseWhole)
+        btnCancel = view.findViewById(R.id.btnCancel)
+        btnCancel.setOnClickListener { cancelWork() }
 
         adapter = EntryAdapter { refreshButton() }
         recycler.layoutManager = LinearLayoutManager(requireContext())
@@ -152,6 +159,7 @@ class ExtractFragment : Fragment() {
             return
         }
         sourceText = raw
+        cancelled = false
         Log.i(TAG, "parse start: $raw")
         busy(true, "连接中…")
         showStatus("正在打开源…")
@@ -166,6 +174,7 @@ class ExtractFragment : Fragment() {
                 c.load(disk, label)
                 Log.i(TAG, "parse ok: kind=${c.kind} entries=${c.entries.size} units=${c.units.size}")
 
+                if (cancelled) return@execute
                 runOnUi {
                     core = c
                     filter = ""
@@ -247,6 +256,7 @@ class ExtractFragment : Fragment() {
             "extract_" + System.currentTimeMillis() / 1000)
         dir.mkdirs()
 
+        cancelled = false
         busy(true, "提取中 0/${targets.size}")
         progressBar.isIndeterminate = false
         progressBar.max = targets.size
@@ -256,6 +266,7 @@ class ExtractFragment : Fragment() {
             var ok = 0
             var bad = 0
             targets.forEachIndexed { i, e ->
+                if (cancelled) return@forEachIndexed
                 try {
                     val out = File(dir, uniqueName(dir, e.baseName()))
                     e.extractTo(out)
@@ -271,11 +282,14 @@ class ExtractFragment : Fragment() {
                     runOnUi { tvStatus.text = "失败 ${e.baseName()}: ${ex.message}" }
                 }
             }
+            val stopped = cancelled
+            cancelled = false
             runOnUi {
                 busy(false, "完成")
                 progressBar.isIndeterminate = true
-                showStatus("提取完成: $ok 成功" + if (bad > 0) "，$bad 失败" else "")
-                if (ok > 0) shareResult(dir)
+                val head = if (stopped) "已取消" else "提取完成"
+                showStatus("$head: $ok 成功" + if (bad > 0) "，$bad 失败" else "")
+                if (ok > 0 && !stopped) shareResult(dir)
             }
         }
     }
@@ -303,9 +317,19 @@ class ExtractFragment : Fragment() {
 
     // ================= UI 小工具 =================
 
+    private fun cancelWork() {
+        cancelled = true
+        worker.shutdownNow()
+        worker = Executors.newSingleThreadExecutor()
+        tvStatus.text = "正在取消…"
+        busy(false, "已取消")
+        progressBar.visibility = View.GONE
+    }
+
     private fun busy(on: Boolean, text: String) {
         btnParse.isEnabled = !on
         btnLocal.isEnabled = !on
+        btnCancel.visibility = if (on) View.VISIBLE else View.GONE
         btnExtract.isEnabled = !on && adapter.checkedCount() > 0
         progressBar.visibility = if (on) View.VISIBLE else View.GONE
         if (on) progressBar.isIndeterminate = true
@@ -420,9 +444,9 @@ class ExtractFragment : Fragment() {
         }
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val name: TextView = v.findViewById(R.id.tvName)
-            val info: TextView = v.findViewById(R.id.tvInfo)
-            val size: TextView = v.findViewById(R.id.tvSize)
+            val name: TextView = v.findViewById(R.id.tvUnitName)
+            val info: TextView = v.findViewById(R.id.tvUnitInfo)
+            val size: TextView = v.findViewById(R.id.tvUnitSize)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =

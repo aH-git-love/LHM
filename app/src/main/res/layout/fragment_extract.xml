@@ -314,6 +314,16 @@
                         android:layout_weight="1.3"
                         android:layout_marginStart="6dp"
                         android:text="提取选中" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCancel"
+                        style="@style/Widget.MuLing.Button.Outlined"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:paddingHorizontal="16dp"
+                        android:text="取消"
+                        android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
 
