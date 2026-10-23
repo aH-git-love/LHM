@@ -4,9 +4,204 @@ import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+
+/**
+ * Material 3 配色，与手机端 app/src/main/res/values/colors.xml 完全一致。
+ * 桌面端原生 Swing 没有 colorPrimary 的概念，这里手工映射到 UIManager 和组件。
+ */
+final class M3 {
+    // 主色
+    static final Color PRIMARY = Color.decode("#3563E9");
+    static final Color ON_PRIMARY = Color.decode("#FFFFFF");
+    static final Color PRIMARY_CONTAINER = Color.decode("#DCE3FF");
+    static final Color ON_PRIMARY_CONTAINER = Color.decode("#00174B");
+    // 表面
+    static final Color SURFACE = Color.decode("#FBF8FD");
+    static final Color SURFACE_CONTAINER_LOW = Color.decode("#F5F3FA");
+    static final Color SURFACE_CONTAINER = Color.decode("#EFEDF4");
+    static final Color SURFACE_CONTAINER_HIGH = Color.decode("#E9E7EF");
+    static final Color SURFACE_CONTAINER_HIGHEST = Color.decode("#E3E1EA");
+    // 文字
+    static final Color ON_SURFACE = Color.decode("#1A1B21");
+    static final Color ON_SURFACE_VARIANT = Color.decode("#44474F");
+    // 线
+    static final Color OUTLINE = Color.decode("#74777F");
+    static final Color OUTLINE_VARIANT = Color.decode("#C4C6D0");
+    // 语义
+    static final Color ERROR = Color.decode("#BA1A1A");
+    static final Color SUCCESS = Color.decode("#2E7D32");
+    static final Color WARNING = Color.decode("#B26A00");
+
+    private M3() { }
+
+    /** 是否深色环境（macOS/Linux 的 dark mode）。 */
+    static boolean dark() {
+        try {
+            return Toolkit.getDefaultToolkit().getSystemEventQueue() != null
+                    && System.getProperty("awt.toolkit", "").contains("LWCToolkit") == false
+                    && Boolean.getBoolean("apple.awt.application.appearance.hide");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static void apply() {
+        try {
+            // Nimbus 的总开关，必须先设，否则下面的细项会被它盖回默认灰
+            UIManager.put("nimbusBase", PRIMARY);
+            UIManager.put("nimbusBlueGrey", SURFACE_CONTAINER);
+            UIManager.put("nimbusLightBackground", SURFACE);
+            UIManager.put("nimbusSelectionBackground", PRIMARY_CONTAINER);
+            UIManager.put("nimbusSelectedText", ON_PRIMARY_CONTAINER);
+            UIManager.put("nimbusFocus", PRIMARY);
+            UIManager.put("control", SURFACE);
+            UIManager.put("info", SURFACE_CONTAINER_LOW);
+            UIManager.put("text", ON_SURFACE);
+            UIManager.put("nimbusBorder", OUTLINE_VARIANT);
+
+            UIManager.put("Panel.background", SURFACE);
+            UIManager.put("Label.foreground", ON_SURFACE);
+            UIManager.put("Label.disabledForeground", ON_SURFACE_VARIANT);
+
+            UIManager.put("Button.background", SURFACE_CONTAINER_HIGH);
+            UIManager.put("Button.foreground", ON_SURFACE);
+            UIManager.put("Button.select", PRIMARY_CONTAINER);
+            UIManager.put("Button.border", BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(OUTLINE_VARIANT, 1),
+                    BorderFactory.createEmptyBorder(5, 14, 5, 14)));
+            UIManager.put("Button.font", M3.font(13f, false));
+
+            UIManager.put("TextField.background", SURFACE);
+            UIManager.put("TextField.foreground", ON_SURFACE);
+            UIManager.put("TextField.caretForeground", PRIMARY);
+            UIManager.put("TextField.border", BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(OUTLINE_VARIANT, 1),
+                    BorderFactory.createEmptyBorder(5, 9, 5, 9)));
+            UIManager.put("TextField.font", M3.font(13f, false));
+
+            UIManager.put("ComboBox.background", SURFACE);
+            UIManager.put("ComboBox.foreground", ON_SURFACE);
+            UIManager.put("ComboBox.selectionBackground", PRIMARY_CONTAINER);
+            UIManager.put("ComboBox.selectionForeground", ON_PRIMARY_CONTAINER);
+
+            UIManager.put("Table.background", SURFACE);
+            UIManager.put("Table.foreground", ON_SURFACE);
+            UIManager.put("Table.selectionBackground", PRIMARY_CONTAINER);
+            UIManager.put("Table.selectionForeground", ON_PRIMARY_CONTAINER);
+            UIManager.put("Table.gridColor", OUTLINE_VARIANT);
+            UIManager.put("Table.font", M3.font(13f, false));
+            UIManager.put("TableHeader.background", SURFACE_CONTAINER_HIGH);
+            UIManager.put("TableHeader.foreground", ON_SURFACE);
+            UIManager.put("TableHeader.font", M3.font(13f, true));
+
+            UIManager.put("TextArea.background", SURFACE_CONTAINER_LOW);
+            UIManager.put("TextArea.foreground", ON_SURFACE);
+            UIManager.put("TextArea.caretForeground", PRIMARY);
+            UIManager.put("TextArea.font", M3.font(12.5f, false));
+
+            UIManager.put("ProgressBar.foreground", PRIMARY);
+            UIManager.put("ProgressBar.background", SURFACE_CONTAINER_HIGH);
+
+            UIManager.put("TabbedPane.background", SURFACE);
+            UIManager.put("TabbedPane.foreground", ON_SURFACE);
+            UIManager.put("TabbedPane.selected", PRIMARY_CONTAINER);
+            UIManager.put("TabbedPane.highlight", PRIMARY);
+            UIManager.put("TabbedPane.light", SURFACE_CONTAINER);
+            UIManager.put("TabbedPane.contentAreaColor", SURFACE);
+            UIManager.put("TabbedPane.font", M3.font(13f, false));
+
+            UIManager.put("TitledBorder.titleColor", PRIMARY);
+            UIManager.put("TitledBorder.font", M3.font(12.5f, true));
+
+            UIManager.put("ScrollPane.background", SURFACE);
+            UIManager.put("Viewport.background", SURFACE);
+            UIManager.put("ToolTip.background", ON_SURFACE);
+            UIManager.put("ToolTip.foreground", SURFACE);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Material 用的字体栈：苹方/微软雅黑/Noto，找不到就回落系统默认。 */
+    static Font font(float size, boolean bold) {
+        String[] stack = {"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC",
+                          "Source Han Sans SC", "WenQuanYi Micro Hei"};
+        java.awt.GraphicsEnvironment ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
+        java.util.Set<String> avail = new java.util.HashSet<>();
+        for (String n : ge.getAvailableFontFamilyNames()) avail.add(n.toLowerCase());
+        for (String n : stack) {
+            if (avail.contains(n.toLowerCase())) {
+                return new Font(n, bold ? Font.BOLD : Font.PLAIN, Math.round(size));
+            }
+        }
+        Font base = UIManager.getFont("Label.font");
+        if (base == null) base = new Font(Font.SANS_SERIF, bold ? Font.BOLD : Font.PLAIN, Math.round(size));
+        return base.deriveFont(bold ? Font.BOLD : Font.PLAIN, size);
+    }
+
+    /** 主按钮（MaterialButton 的 filled 变体）。 */
+    static void primary(JButton b) {
+        b.setBackground(PRIMARY);
+        b.setForeground(ON_PRIMARY);
+        b.setFont(font(13f, false));
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(PRIMARY, 1),
+                BorderFactory.createEmptyBorder(6, 16, 6, 16)));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setOpaque(true);
+    }
+
+    /** 次按钮（OutlinedButton）。 */
+    static void outlined(JButton b) {
+        b.setBackground(SURFACE);
+        b.setForeground(PRIMARY);
+        b.setFont(font(13f, false));
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(OUTLINE, 1),
+                BorderFactory.createEmptyBorder(6, 14, 6, 14)));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setOpaque(true);
+    }
+
+    /** 文字按钮（TextButton）。 */
+    static void text(JButton b) {
+        b.setBackground(new Color(0, 0, 0, 0));
+        b.setForeground(PRIMARY);
+        b.setFont(font(13f, false));
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setOpaque(false);
+    }
+
+    /** 小芯片（过滤快捷词）。 */
+    static void chip(JButton b) {
+        b.setBackground(SURFACE_CONTAINER_HIGH);
+        b.setForeground(ON_SURFACE_VARIANT);
+        b.setFont(font(12f, false));
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(OUTLINE_VARIANT, 1),
+                BorderFactory.createEmptyBorder(3, 10, 3, 10)));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setOpaque(true);
+    }
+
+    static void danger(JButton b) {
+        b.setBackground(new Color(0, 0, 0, 0));
+        b.setForeground(ERROR);
+        b.setFont(font(13f, false));
+        b.setFocusPainted(false);
+        b.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setOpaque(false);
+    }
+}
 
 /**
  * 桌面图形界面: 与手机端同一套内核, 多了真正的搜索和多选批量提取。
@@ -25,6 +220,11 @@ public class DesktopGui {
     private DesktopCore core;
     private File outDir = new File("out");
 
+    // 中断支持：与手机端 ExtractFragment.cancelWork() 对齐
+    private SwingWorker<?, ?> worker;
+    private volatile boolean cancelled;
+    private final JButton cancelBtn = new JButton("取消");
+
     // 文件浏览页
     private final JComboBox<String> unitCombo = new JComboBox<>();
     private final JLabel crumb = new JLabel("/");
@@ -35,19 +235,17 @@ public class DesktopGui {
     private int fsBase = 0;
 
     public static void main(String[] args) {
+        // Nimbus：跨平台一致，颜色全归 UIManager 管；系统 LAF 会无视大半颜色键
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            if (UIManager.getFont("Label.font") != null) {
-                Font f = new Font("Microsoft YaHei UI", Font.PLAIN, 13);
-                UIManager.put("Label.font", f);
-                UIManager.put("Button.font", f);
-                UIManager.put("TextField.font", f);
-                UIManager.put("Table.font", f);
-                UIManager.put("TableHeader.font", f.deriveFont(Font.BOLD));
-                UIManager.put("TextArea.font", new Font("Consolas", Font.PLAIN, 12));
+            for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
+                if ("Nimbus".equals(info.getName())) {
+                    UIManager.setLookAndFeel(info.getClassName());
+                    break;
+                }
             }
         } catch (Exception ignored) {
         }
+        M3.apply();
         SwingUtilities.invokeLater(() -> new DesktopGui().build());
     }
 
@@ -62,9 +260,12 @@ public class DesktopGui {
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
         JButton parseBtn = new JButton("解析");
         JButton openBtn = new JButton("本地文件");
+        M3.primary(parseBtn);
+        M3.outlined(openBtn);
         JPanel left = new JPanel(new BorderLayout(4, 0));
         left.add(new JLabel("源:"), BorderLayout.WEST);
         urlField.setToolTipText("https 直链, 或本地 .img/.zip/.tgz/.tar/.bin 路径");
+        styleField(urlField);
         left.add(urlField, BorderLayout.CENTER);
         top.add(left, BorderLayout.CENTER);
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
@@ -77,11 +278,12 @@ public class DesktopGui {
         bar.setBorder(BorderFactory.createEmptyBorder(0, 8, 6, 8));
         bar.add(new JLabel("过滤:"), BorderLayout.WEST);
         filterField.setToolTipText("按名称/备注过滤, 例: boot / .img / payload");
+        styleField(filterField);
         bar.add(filterField, BorderLayout.CENTER);
         JPanel quick = new JPanel(new FlowLayout(FlowLayout.RIGHT, 3, 0));
         for (String q : new String[]{"boot", ".img", "payload", "super", "全部"}) {
             JButton b = new JButton(q);
-            b.setMargin(new Insets(1, 6, 1, 6));
+            M3.chip(b);
             b.addActionListener(e -> filterField.setText("全部".equals(q) ? "" : q));
             quick.add(b);
         }
@@ -139,14 +341,42 @@ public class DesktopGui {
             }
         });
 
+        table.setBackground(M3.SURFACE);
+        table.setForeground(M3.ON_SURFACE);
+        table.setOpaque(true);
+        table.getTableHeader().setBackground(M3.SURFACE_CONTAINER_HIGH);
+        table.getTableHeader().setForeground(M3.ON_SURFACE);
+        table.getTableHeader().setFont(M3.font(13f, true));
+        table.getTableHeader().setReorderingAllowed(false);
+        table.setGridColor(M3.OUTLINE_VARIANT);
+        table.setSelectionBackground(M3.PRIMARY_CONTAINER);
+        table.setSelectionForeground(M3.ON_PRIMARY_CONTAINER);
+        table.setFillsViewportHeight(true);
+        table.setRowHeight(26);
+        table.setDefaultRenderer(String.class, new javax.swing.table.DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                    boolean isSel, boolean hasFocus, int row, int col) {
+                Component c = super.getTableCellRendererComponent(t, v, isSel, hasFocus, row, col);
+                if (!isSel) c.setBackground(row % 2 == 0 ? M3.SURFACE : M3.SURFACE_CONTAINER_LOW);
+                setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+                return c;
+            }
+        });
+
         JScrollPane tablePane = new JScrollPane(table);
         tablePane.setBorder(BorderFactory.createTitledBorder("镜像条目 (点第一列勾选, 支持中文过滤)"));
+        tablePane.getViewport().setBackground(M3.SURFACE);
 
         // 日志
         logArea.setEditable(false);
         logArea.setLineWrap(false);
+        logArea.setFont(M3.font(12.5f, false));
+        logArea.setForeground(M3.ON_SURFACE);
+        logArea.setBackground(M3.SURFACE_CONTAINER_LOW);
+        logArea.setCaretColor(M3.PRIMARY);
         JScrollPane logPane = new JScrollPane(logArea);
         logPane.setBorder(BorderFactory.createTitledBorder("日志"));
+        logPane.getViewport().setBackground(M3.SURFACE_CONTAINER_LOW);
         logPane.setPreferredSize(new Dimension(0, 200));
 
         JTabbedPane tabs = new JTabbedPane();
@@ -165,6 +395,9 @@ public class DesktopGui {
         JButton extractBtn = new JButton("提取选中");
         JButton extractAll = new JButton("全都提取");
         JButton outBtn = new JButton("输出目录");
+        M3.outlined(selAll); M3.outlined(selNone); M3.outlined(selInv);
+        M3.primary(extractBtn); M3.primary(extractAll);
+        M3.text(outBtn);
         selAll.addActionListener(e -> { model.setAllVisible(table, true); updateStatus(); });
         selNone.addActionListener(e -> { model.setAll(false); updateStatus(); });
         selInv.addActionListener(e -> { model.invert(); updateStatus(); });
@@ -175,16 +408,35 @@ public class DesktopGui {
             for (DesktopCore.Entry en : model.data) if (!en.dir) all.add(en);
             extract(all);
         });
+        M3.danger(cancelBtn);
+        cancelBtn.setVisible(false);
+        cancelBtn.addActionListener(e -> cancelWork());
+
         acts.add(selAll); acts.add(selNone); acts.add(selInv);
         acts.add(new JSeparator(SwingConstants.VERTICAL));
         acts.add(extractBtn); acts.add(extractAll); acts.add(outBtn);
+        acts.add(cancelBtn);
         bottom.add(acts, BorderLayout.WEST);
         JPanel right = new JPanel(new BorderLayout(6, 0));
-        progress.setPreferredSize(new Dimension(180, 16));
+        progress.setPreferredSize(new Dimension(180, 14));
+        progress.setBorder(BorderFactory.createEmptyBorder());
+        progress.setForeground(M3.PRIMARY);
+        progress.setBackground(M3.SURFACE_CONTAINER_HIGH);
         progress.setVisible(false);
         right.add(progress, BorderLayout.CENTER);
+        statusLabel.setForeground(M3.ON_SURFACE_VARIANT);
+        statusLabel.setFont(M3.font(12.5f, false));
         right.add(statusLabel, BorderLayout.EAST);
         bottom.add(right, BorderLayout.CENTER);
+
+        for (Component c : new Component[]{top, bar, north, bottom, right, acts,
+                split, tabs, tablePane, logPane, quick, btns, left}) {
+            if (c instanceof JComponent) {
+                ((JComponent) c).setOpaque(true);
+                c.setBackground(M3.SURFACE);
+            }
+        }
+        ((JComponent) frame.getContentPane()).setBackground(M3.SURFACE);
 
         frame.add(north, BorderLayout.NORTH);
         frame.add(split, BorderLayout.CENTER);
@@ -196,6 +448,17 @@ public class DesktopGui {
 
         frame.setVisible(true);
         log("桌面版就绪。粘贴直链或点「本地文件」。全部解析在本机完成, 直链只按需 Range 读取。");
+    }
+
+    /** 输入框统一成 Material 填充式。 */
+    private void styleField(JTextField f) {
+        f.setBackground(M3.SURFACE);
+        f.setForeground(M3.ON_SURFACE);
+        f.setCaretColor(M3.PRIMARY);
+        f.setFont(M3.font(13f, false));
+        f.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(M3.OUTLINE_VARIANT, 1),
+                BorderFactory.createEmptyBorder(6, 10, 6, 10)));
     }
 
     private void chooseOutDir() {
@@ -218,9 +481,10 @@ public class DesktopGui {
     private void parse(final String src) {
         if (src == null || src.isEmpty()) { log("先填直链或选文件"); return; }
         model.reset();
+        cancelled = false;
         busy(true, "解析中...");
         log("解析: " + src);
-        new SwingWorker<Void, String>() {
+        final SwingWorker<Void, String> w = new SwingWorker<Void, String>() {
             DesktopCore result;
             Exception err;
 
@@ -229,12 +493,14 @@ public class DesktopGui {
                     DesktopCore c = new DesktopCore(this::publish, new File(System.getProperty("java.io.tmpdir")));
                     long t0 = System.currentTimeMillis();
                     RangeClient.Disk d = DesktopCore.open(src);
+                    if (cancelled) { publish("已取消"); return null; }
                     c.load(d, src);
+                    if (cancelled) { publish("已取消"); return null; }
                     long ms = System.currentTimeMillis() - t0;
                     publish("解析完成: " + c.entries.size() + " 条, " + ms + " ms");
                     result = c;
                 } catch (Exception e) {
-                    err = e;
+                    if (!cancelled) err = e;
                 }
                 return null;
             }
@@ -245,6 +511,7 @@ public class DesktopGui {
 
             @Override protected void done() {
                 busy(false, "就绪");
+                if (cancelled) { log("已取消"); return; }
                 if (err != null) { log("失败: " + err.getMessage()); return; }
                 core = result;
                 model.setData(core.entries);
@@ -252,21 +519,25 @@ public class DesktopGui {
                 refreshUnits();
                 if (core.entries.isEmpty() && core.units.isEmpty()) log("该源没有可提取条目");
             }
-        }.execute();
+        };
+        worker = w;
+        w.execute();
     }
 
     private void extract(final List<DesktopCore.Entry> todo) {
         if (todo == null || todo.isEmpty()) { log("没有选中任何条目"); return; }
         final File dir = new File(outDir, "extract_" + System.currentTimeMillis() / 1000);
         dir.mkdirs();
+        cancelled = false;
         busy(true, "提取中 0/" + todo.size());
         log("开始提取 " + todo.size() + " 项 -> " + dir.getAbsolutePath());
         final long t0 = System.currentTimeMillis();
-        new SwingWorker<Integer, String>() {
+        final SwingWorker<Integer, String> w = new SwingWorker<Integer, String>() {
             int ok = 0, bad = 0;
 
             @Override protected Integer doInBackground() {
                 for (int i = 0; i < todo.size(); i++) {
+                    if (cancelled) { publish("已取消，停止在第 " + (i + 1) + " 项"); break; }
                     DesktopCore.Entry e = todo.get(i);
                     File out = new File(dir, e.baseName());
                     int k = 1;
@@ -300,20 +571,37 @@ public class DesktopGui {
             }
 
             @Override protected void done() {
-                busy(false, "完成");
+                busy(false, "就绪");
                 long ms = System.currentTimeMillis() - t0;
-                log("完成: " + ok + " 成功, " + bad + " 失败, " + ms + " ms");
+                if (cancelled) {
+                    log("已取消: " + ok + " 成功, " + bad + " 失败, " + ms + " ms");
+                } else {
+                    log("完成: " + ok + " 成功, " + bad + " 失败, " + ms + " ms");
+                }
                 log("输出目录: " + dir.getAbsolutePath());
                 if (Desktop.isDesktopSupported()) {
                     try { Desktop.getDesktop().open(dir); } catch (Exception ignored) { }
                 }
             }
-        }.execute();
+        };
+        worker = w;
+        w.execute();
+    }
+
+    /** 中断当前任务：置标记 + 让 worker 收尾。与手机端同语义。 */
+    private void cancelWork() {
+        if (worker == null || worker.isDone()) return;
+        cancelled = true;
+        worker.cancel(false);
+        log("已请求取消，正在收尾...");
+        statusLabel.setText("取消中...");
     }
 
     private void busy(boolean on, String msg) {
         progress.setVisible(on);
         progress.setIndeterminate(on);
+        cancelBtn.setVisible(on);
+        cancelBtn.setEnabled(on);
         statusLabel.setText(msg);
     }
 
@@ -349,6 +637,9 @@ public class DesktopGui {
         JButton exportBtn = new JButton("导出选中");
         JButton exportAllBtn = new JButton("导出整个目录");
         JButton byPathBtn = new JButton("按路径导文件");
+        M3.primary(openBtn);
+        M3.outlined(upBtn); M3.outlined(exportBtn); M3.outlined(exportAllBtn);
+        M3.text(byPathBtn);
         JPanel left = new JPanel(new BorderLayout(4, 0));
         left.add(new JLabel("单元/分区:"), BorderLayout.WEST);
         left.add(unitCombo, BorderLayout.CENTER);
@@ -357,14 +648,35 @@ public class DesktopGui {
         top.add(left, BorderLayout.CENTER);
         top.add(acts, BorderLayout.EAST);
 
-        crumb.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 6));
+        crumb.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 6));
+        crumb.setForeground(M3.ON_SURFACE_VARIANT);
+        crumb.setFont(M3.font(12.5f, false));
 
         JPanel bar = new JPanel(new BorderLayout());
         bar.add(crumb, BorderLayout.WEST);
 
-        fsTable.setRowHeight(22);
+        fsTable.setRowHeight(26);
+        fsTable.setBackground(M3.SURFACE);
+        fsTable.setForeground(M3.ON_SURFACE);
+        fsTable.setOpaque(true);
+        fsTable.getTableHeader().setBackground(M3.SURFACE_CONTAINER_HIGH);
+        fsTable.getTableHeader().setForeground(M3.ON_SURFACE);
+        fsTable.getTableHeader().setFont(M3.font(13f, true));
+        fsTable.getTableHeader().setReorderingAllowed(false);
         fsTable.setShowGrid(false);
         fsTable.setIntercellSpacing(new Dimension(0, 1));
+        fsTable.setGridColor(M3.OUTLINE_VARIANT);
+        fsTable.setSelectionBackground(M3.PRIMARY_CONTAINER);
+        fsTable.setSelectionForeground(M3.ON_PRIMARY_CONTAINER);
+        fsTable.setDefaultRenderer(Object.class, new javax.swing.table.DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                    boolean isSel, boolean hasFocus, int row, int col) {
+                Component c = super.getTableCellRendererComponent(t, v, isSel, hasFocus, row, col);
+                if (!isSel) c.setBackground(row % 2 == 0 ? M3.SURFACE : M3.SURFACE_CONTAINER_LOW);
+                setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+                return c;
+            }
+        });
         fsTable.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseClicked(java.awt.event.MouseEvent e) {
                 if (e.getClickCount() != 2) return;
@@ -499,12 +811,14 @@ public class DesktopGui {
         if (curFs == null || items.isEmpty()) return;
         final File dir = new File(outDir, "extract_" + System.currentTimeMillis() / 1000);
         dir.mkdirs();
+        cancelled = false;
         busy(true, "导出 0/" + items.size());
         log("导出 " + items.size() + " 个文件 -> " + dir.getAbsolutePath());
-        new SwingWorker<Integer, String>() {
+        final SwingWorker<Integer, String> w = new SwingWorker<Integer, String>() {
             int ok = 0, bad = 0;
             @Override protected Integer doInBackground() {
                 for (int i = 0; i < items.size(); i++) {
+                    if (cancelled) { publish("已取消，停止在第 " + (i + 1) + " 项"); break; }
                     FsBrowser.FsEntry en = items.get(i);
                     File f = new File(dir, en.name);
                     try {
@@ -528,13 +842,15 @@ public class DesktopGui {
                 statusLabel.setText("导出 " + getProgress() + "%");
             }
             @Override protected void done() {
-                busy(false, "完成");
-                log("导出完成: " + ok + " 成功, " + bad + " 失败");
+                busy(false, "就绪");
+                log((cancelled ? "已取消: " : "导出完成: ") + ok + " 成功, " + bad + " 失败");
                 if (Desktop.isDesktopSupported()) {
                     try { Desktop.getDesktop().open(dir); } catch (Exception ignored) { }
                 }
             }
-        }.execute();
+        };
+        worker = w;
+        w.execute();
     }
 
     /** 目录表格模型。 */

@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """解析 OTA payload.bin 头部 + protobuf manifest, 列出全部分区与数据区布局。"""
-import struct, sys, urllib.request, json
+import os, struct, sys, urllib.request, json
 
-URL = ('https://ota.example.com/<redacted>'
-       'g-10eab6008d5642cf42abd2aa41f847cb/component-ota/26/03/16/'
-       '8e482a1490eb49418910f169676eb256.zip'
-       '?sign=07fae47160899fa4f96a0af1723d12ea&t=6ad8c913'
-       '&AWSAccessKeyId=<redacted>'
-       '&Expires=1792593947&Signature=<redacted>')
+URL = os.environ.get('IMGEXTRACT_OTA_URL', '')  # 用前设这个环境变量
 
 PAYLOAD_OFF = 2934  # payload.bin 在 zip 内偏移 (本地头偏移, 存储=不压缩)
 

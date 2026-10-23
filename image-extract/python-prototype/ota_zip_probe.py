@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
+import os
 # -*- coding: utf-8 -*-
 """远程探测 ZIP 尾部中央目录(EOCD + Central Directory), 列出包内文件。"""
 import struct, sys, io, urllib.request, zlib
 
-URL = ('https://ota.example.com/<redacted>'
-       'g-10eab6008d5642cf42abd2aa41f847cb/component-ota/26/03/16/'
-       '8e482a1490eb49418910f169676eb256.zip'
-       '?sign=07fae47160899fa4f96a0af1723d12ea&t=6ad8c913'
-       '&AWSAccessKeyId=<redacted>'
-       '&Expires=1792593947&Signature=<redacted>')
+URL = os.environ.get('IMGEXTRACT_OTA_URL', '')  # 用前设这个环境变量
 
 TOTAL = 7916679764  # Content-Length
 

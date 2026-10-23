@@ -1,6 +1,7 @@
+import os
 #!/bin/bash
 set -u
-URL='https://ota.example.com/<redacted>'
+URL = os.environ.get('IMGEXTRACT_OTA_URL', '')  # 用前设这个环境变量
 echo "=== 1. HEAD 探测 ==="
 curl -sI -m 20 "$URL" | head -20
 echo ""
