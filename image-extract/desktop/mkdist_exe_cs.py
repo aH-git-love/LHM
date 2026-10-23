@@ -131,7 +131,8 @@ static class Program
             else foreach (string a in args) sb2.Append(' ').Append(Quote(a));
 
             var info = new ProcessStartInfo(exe, sb2.ToString());
-            info.WorkingDirectory = dir;
+            // 保留用户当前目录: 相对路径的源和 --out ./out 都按用户所在目录解析
+            info.WorkingDirectory = Environment.CurrentDirectory;
             info.UseShellExecute = false;
             var jp = Process.Start(info);
             jp.WaitForExit();

@@ -302,6 +302,7 @@ ls -l ImgExtract                 -> -rwxr-xr-x
 
 | 版本 | 新增 |
 |---|---|
+| v1.7 | 本地目录提取、镜像内搜索、debug 日志开关、`--dir` / `--search` 启动参数 |
 | v1.6 | 桌面端合并 Material 3 视觉 + 补齐取消 + 历史敏感数据清除 |
 | v1.5 | 单文件即用：Windows 双击 / Linux `.run` / macOS `.app` |
 | v1.4 | 全平台桌面版（Windows/Linux/macOS 五平台包） |

@@ -20,7 +20,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP_NAME="ImgExtract"
-APP_VERSION="1.1"
+APP_VERSION="1.7"
 
 # ---- 定位 JDK ----
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/jar" ]; then

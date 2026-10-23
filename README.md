@@ -133,7 +133,30 @@ ImgExtract.exe <源> --units                    # 列可浏览单元（分区 / 
 ImgExtract.exe <源> --unit system_a --ls /     # 列分区内目录
 ImgExtract.exe <源> --unit system_a --cat /system/build.prop
 ImgExtract.exe <源> --unit system_a --path /system --tree 2
+
+# 镜像内递归搜索（命中进表, 可再导出）
+ImgExtract.exe <源> --search boot
+ImgExtract.exe <源> --unit system_a --search .prop
+
+# 本地目录提取：不走镜像, 直接把文件夹按关键字筛出来
+ImgExtract.exe --lsdir D:\dump --filter '*.txt'
+ImgExtract.exe --copydir D:\dump --out out          # 按相对路径拷出来
+
+# 图形界面直接打开某个目录 / 打开就搜
+ImgExtract.exe --dir D:\dump
+ImgExtract.exe gui super.img --search boot
 ```
+
+**本地目录提取**和**搜索镜像**是两个独立能力：
+
+- **本地目录提取**：源可以是个普通文件夹，按关键字或 `*.后缀` 递归筛，
+  提取时保留子目录层级，落盘前会清掉 `..`、绝对路径、Windows 保留名，
+  不会跑出输出目录。
+- **搜索镜像**：在镜像的文件系统里递归搜路径关键字（最多 5000 条 / 12 层），
+  结果直接进「文件浏览」表，能选中导出。zip / tar / 7z 这类没有文件系统的源
+  自动退回按条目名搜。
+
+图形界面里对应三个入口：顶部「本地目录」、文件浏览条上的搜索框 + 「搜索」。
 
 ### 界面
 

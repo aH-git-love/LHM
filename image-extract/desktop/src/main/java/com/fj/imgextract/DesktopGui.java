@@ -231,6 +231,14 @@ public class DesktopGui {
     private final FsModel fsModel = new FsModel();
     private final JTable fsTable = new JTable(fsModel);
     private FsBrowser.Fs curFs;
+
+    // 本地目录提取模式：源是普通文件夹，不走镜像解析
+    private boolean localMode;
+    private File localRoot;
+    private final JTextField searchField = new JTextField();
+    private java.util.List<FsBrowser.FsEntry> searchHits;
+    /** 启动参数 --search 指定的搜索词, 解析完成后自动执行一次。 */
+    private String pendingSearch;
     private String fsPath = "";
     private int fsBase = 0;
 
@@ -246,7 +254,22 @@ public class DesktopGui {
         } catch (Exception ignored) {
         }
         M3.apply();
-        SwingUtilities.invokeLater(() -> new DesktopGui().build());
+        // 支持: ImgExtract --dir <目录> 或 ImgExtract <镜像/压缩包>
+        final String dirArg, srcArg, searchArg;
+        String d = null, f = null, q = null;
+        for (int i = 0; i < args.length; i++) {
+            if ("--dir".equals(args[i]) && i + 1 < args.length) { d = args[++i]; }
+            else if ("--search".equals(args[i]) && i + 1 < args.length) { q = args[++i]; }
+            else if (!args[i].startsWith("-") && f == null) { f = args[i]; }
+        }
+        dirArg = d; srcArg = f; searchArg = q;
+        SwingUtilities.invokeLater(() -> {
+            DesktopGui gui = new DesktopGui();
+            gui.build();
+            if (dirArg != null) gui.openLocalDir(new File(dirArg));
+            else if (srcArg != null) gui.parse(srcArg);
+            if (searchArg != null) gui.pendingSearch = searchArg;
+        });
     }
 
     private void build() {
@@ -260,17 +283,24 @@ public class DesktopGui {
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
         JButton parseBtn = new JButton("解析");
         JButton openBtn = new JButton("本地文件");
+        JButton dirBtn = new JButton("本地目录");
         M3.primary(parseBtn);
         M3.outlined(openBtn);
+        M3.outlined(dirBtn);
         JPanel left = new JPanel(new BorderLayout(4, 0));
         left.add(new JLabel("源:"), BorderLayout.WEST);
         urlField.setToolTipText("https 直链, 或本地 .img/.zip/.tgz/.tar/.bin 路径");
         styleField(urlField);
+        // 不再单独绑 ActionListener：回车交给 rootPane 默认按钮，避免解析两次
         left.add(urlField, BorderLayout.CENTER);
         top.add(left, BorderLayout.CENTER);
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         btns.add(openBtn);
+        btns.add(dirBtn);
         btns.add(parseBtn);
+        // 键盘流：开了就能直接粘地址 + 回车，不用先点输入框
+        frame.getRootPane().setDefaultButton(parseBtn);
+        SwingUtilities.invokeLater(urlField::requestFocusInWindow);
         top.add(btns, BorderLayout.EAST);
 
         // 过滤条
@@ -444,6 +474,7 @@ public class DesktopGui {
 
         parseBtn.addActionListener(e -> parse(urlField.getText().trim()));
         openBtn.addActionListener(e -> pickLocal());
+        dirBtn.addActionListener(e -> pickLocalDir());
         urlField.addActionListener(e -> parse(urlField.getText().trim()));
 
         frame.setVisible(true);
@@ -467,6 +498,122 @@ public class DesktopGui {
         if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
             outDir = chooser.getSelectedFile();
             log("输出目录: " + outDir.getAbsolutePath());
+        }
+    }
+
+    /** 选个本地文件夹当源，递归列出可提取文件。 */
+    private void pickLocalDir() {
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        File dir = chooser.getSelectedFile();
+        if (dir == null || !dir.isDirectory()) return;
+        openLocalDir(dir);
+    }
+
+    /** 把某个目录当源：扫描并在条目表里列出。 */
+    private void openLocalDir(final File dir) {
+        localRoot = dir;
+        localMode = true;
+        curFs = null;
+        searchHits = null;
+        urlField.setText(dir.getAbsolutePath());
+        final String kw = filterField.getText().trim();
+        busy(true, "扫描目录中...");
+        log("扫描目录: " + dir.getAbsolutePath() + (kw.isEmpty() ? "" : "  过滤: " + kw));
+        new SwingWorker<java.util.List<DesktopCore.Entry>, String>() {
+            @Override protected java.util.List<DesktopCore.Entry> doInBackground() {
+                return LocalScan.scan(dir, kw, 0);
+            }
+            @Override protected void done() {
+                busy(false, "就绪");
+                try {
+                    java.util.List<DesktopCore.Entry> list = get();
+                    model.setData(list);
+                    updateStatus();
+                    refreshUnits();
+                    long total = 0;
+                    for (DesktopCore.Entry e : list) total += Math.max(0, e.size);
+                    log("目录扫描完成: " + list.size() + " 个文件, 共 " + RangeClient.humanSize(total));
+                    if (list.isEmpty()) log("没有匹配的文件, 换个关键字试试");
+                } catch (Exception ex) {
+                    log("扫描失败: " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /** 在当前镜像里递归搜关键字，结果进文件表。 */
+    /** 等单元打开好再搜：打开是异步的, 这里最多重试 24 次 x 400ms。 */
+    private void searchFs() {
+        searchFs(0);
+    }
+
+    private void searchFs(final int attempt) {
+        if (curFs == null && core != null && !core.units.isEmpty()) {
+            if (attempt == 0) openUnit();
+            if (attempt < 24) {
+                javax.swing.Timer t = new javax.swing.Timer(400, e -> searchFs(attempt + 1));
+                t.setRepeats(false);
+                t.start();
+                return;
+            }
+        }
+        if (curFs == null) {
+            // 归档类源没有文件系统, 退回按条目名搜
+            if (core == null || core.entries.isEmpty()) { log("先打开一个单元再搜"); return; }
+            String k = searchField.getText().trim().toLowerCase();
+            if (k.isEmpty()) { log("搜索词是空的"); return; }
+            java.util.List<DesktopCore.Entry> hits = new java.util.ArrayList<>();
+            for (DesktopCore.Entry e : core.entries) {
+                if (e.name.toLowerCase().contains(k)) hits.add(e);
+            }
+            model.setData(hits);
+            updateStatus();
+            log("搜索「" + searchField.getText().trim() + "」命中 " + hits.size() + " 个条目");
+            return;
+        }
+        final String kw = searchField.getText().trim();
+        if (kw.isEmpty()) { log("搜索词是空的"); return; }
+        final String from = fsPath.isEmpty() ? "/" : "/" + fsPath;
+        busy(true, "搜索中...");
+        log("搜索「" + kw + "」  起点 " + from);
+        final long t0 = System.currentTimeMillis();
+        new SwingWorker<java.util.List<FsBrowser.FsEntry>, String>() {
+            @Override protected java.util.List<FsBrowser.FsEntry> doInBackground() {
+                java.util.List<FsBrowser.FsEntry> hits = new java.util.ArrayList<>();
+                walkSearch(from, kw.toLowerCase(), hits, 0);
+                return hits;
+            }
+            @Override protected void done() {
+                busy(false, "就绪");
+                try {
+                    searchHits = get();
+                    fsModel.setData(searchHits);
+                    long ms = System.currentTimeMillis() - t0;
+                    log("搜索完成: " + searchHits.size() + " 项, " + ms + " ms"
+                            + (searchHits.size() >= 5000 ? "  (已截断到 5000)" : ""));
+                    crumb.setText("/ 搜索结果: " + kw);
+                } catch (Exception ex) {
+                    log("搜索失败: " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /** 递归走文件系统，最多 5000 条、12 层。 */
+    private void walkSearch(String dir, String kw, java.util.List<FsBrowser.FsEntry> hits, int depth) {
+        if (depth > 12 || hits.size() >= 5000) return;
+        java.util.List<FsBrowser.FsEntry> kids;
+        try {
+            kids = curFs.list(dir);
+        } catch (Exception e) {
+            return;
+        }
+        for (FsBrowser.FsEntry en : kids) {
+            if (hits.size() >= 5000) return;
+            String p = en.path == null ? "" : en.path;
+            if (p.toLowerCase().contains(kw)) hits.add(en);
+            if (en.dir) walkSearch(p.startsWith("/") ? p : "/" + p, kw, hits, depth + 1);
         }
     }
 
@@ -517,6 +664,11 @@ public class DesktopGui {
                 model.setData(core.entries);
                 updateStatus();
                 refreshUnits();
+                if (pendingSearch != null) {
+                    searchField.setText(pendingSearch);
+                    pendingSearch = null;
+                    SwingUtilities.invokeLater(() -> searchFs());
+                }
                 if (core.entries.isEmpty() && core.units.isEmpty()) log("该源没有可提取条目");
             }
         };
@@ -539,7 +691,9 @@ public class DesktopGui {
                 for (int i = 0; i < todo.size(); i++) {
                     if (cancelled) { publish("已取消，停止在第 " + (i + 1) + " 项"); break; }
                     DesktopCore.Entry e = todo.get(i);
-                    File out = new File(dir, e.baseName());
+                    File out = LocalScan.GROUP.equals(e.group)
+                            ? LocalScan.safeTarget(dir, e.name)
+                            : new File(dir, e.baseName());
                     int k = 1;
                     while (out.exists()) {
                         String n = e.baseName();
@@ -617,7 +771,12 @@ public class DesktopGui {
                 + " 项 (" + RangeClient.humanSize(bytes) + ")");
     }
 
+    /** 调试开关: -Dimgextract.debug=1 或 IMGEXTRACT_DEBUG=1 时同步打到控制台。 */
+    private static final boolean DEBUG = "1".equals(System.getProperty("imgextract.debug"))
+            || "1".equals(System.getenv("IMGEXTRACT_DEBUG"));
+
     private void log(String s) {
+        if (DEBUG) System.out.println("[log] " + s);
         SwingUtilities.invokeLater(() -> {
             logArea.append(s + "\n");
             logArea.setCaretPosition(logArea.getDocument().getLength());
@@ -643,7 +802,16 @@ public class DesktopGui {
         JPanel left = new JPanel(new BorderLayout(4, 0));
         left.add(new JLabel("单元/分区:"), BorderLayout.WEST);
         left.add(unitCombo, BorderLayout.CENTER);
+        JButton searchBtn = new JButton("搜索");
+        M3.outlined(searchBtn);
+        styleField(searchField);
+        searchField.setToolTipText("在整个镜像里递归搜关键字, 例 boot / .prop / lib64");
+        searchField.setPreferredSize(new Dimension(190, 26));
+        searchField.addActionListener(e -> searchFs());
+        searchBtn.addActionListener(e -> searchFs());
+
         JPanel acts = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        acts.add(searchField); acts.add(searchBtn);
         acts.add(upBtn); acts.add(openBtn); acts.add(exportBtn); acts.add(exportAllBtn); acts.add(byPathBtn);
         top.add(left, BorderLayout.CENTER);
         top.add(acts, BorderLayout.EAST);

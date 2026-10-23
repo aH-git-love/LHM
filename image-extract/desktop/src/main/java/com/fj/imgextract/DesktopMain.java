@@ -15,6 +15,13 @@ public class DesktopMain {
             DesktopGui.main(rest);
             return;
         }
+        // --dir <目录> 一定进图形界面（命令行版用 --lsdir/--copydir）
+        for (String a : args) {
+            if ("--dir".equals(a)) {
+                DesktopGui.main(args);
+                return;
+            }
+        }
         int code = DesktopCli.run(args);
         if (code != 0) System.exit(code);
     }

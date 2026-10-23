@@ -23,7 +23,7 @@ public class DesktopCli {
         print("  ImgExtract gui                           打开图形界面");
         print("");
         print("  <源> 可以是 https 直链, 也可以是本地 .img/.zip/.tgz/.tar/.bin");
-        print("  条目名支持子串匹配, 正则用 --regex <pattern>");
+        print("  条目名支持子串匹配; 正则写成 --get '<pattern>' --regex");
         print("");
         print("文件级浏览 (分区表 / LP 分区 / erofs / ext4 / fat32 / ntfs):");
         print("  ImgExtract <源> --units                列出可浏览单元 (分区等)");
@@ -33,6 +33,13 @@ public class DesktopCli {
         print("  ImgExtract <源> --unit 3 --cat /etc/build.prop --out dir");
         print("  ImgExtract <源> --unit 3 --tree        递归列整棵 (默认 3 层)");
         print("  --unit 接受序号或名字子串; 整个镜像是 FS 时可省略");
+        print("");
+        print("本地目录 (不走镜像):");
+        print("  ImgExtract --lsdir <目录> --filter <关键字>     递归列文件");
+        print("  ImgExtract --copydir <目录> --out <目录>        按相对路径拷出来");
+        print("");
+        print("镜像内搜索:");
+        print("  ImgExtract <源> --search <关键字>               递归搜路径, 命中进表");
     }
 
     public static int run(String[] args) {
@@ -40,6 +47,8 @@ public class DesktopCli {
         List<String> names = new ArrayList<>();
         boolean all = false, regex = false, showUnits = false;
         String out = "out", filter = null, unitSel = null, lsPath = null, catPath = null;
+        String lsDir = null, searchKw = null;
+        boolean copyDir = false;
         int treeDepth = -1;
         String treePath = "/";
         String src = null;
@@ -50,7 +59,13 @@ public class DesktopCli {
                     if (++i < args.length) names.add(args[i]);
                     break;
                 case "--all": case "-a": all = true; break;
-                case "--regex": regex = true; break;
+                case "--regex":
+                    regex = true;
+                    // 也允许 --regex <pattern> 直接把模式写在后面
+                    if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
+                        names.add(args[++i]);
+                    }
+                    break;
                 case "--out": case "-o":
                     if (++i < args.length) out = args[i];
                     break;
@@ -74,12 +89,25 @@ public class DesktopCli {
                     treeDepth = 3;
                     if (i + 1 < args.length && args[i + 1].matches("\\d+")) treeDepth = Integer.parseInt(args[++i]);
                     break;
+                case "--lsdir":
+                    if (++i < args.length) lsDir = args[i];
+                    break;
+                case "--copydir":
+                    if (++i < args.length) { lsDir = args[i]; copyDir = true; }
+                    break;
+                case "--search":
+                    if (++i < args.length) searchKw = args[i];
+                    break;
                 case "--help": case "-h": usage(); return 0;
                 default:
                     if (a.startsWith("-")) { print("未知参数: " + a); usage(); return 2; }
                     if (src == null) src = a;
                     else { print("多余的参数: " + a); usage(); return 2; }
             }
+        }
+        // 本地目录模式：不碰镜像解析, 也不需要 src
+        if (lsDir != null) {
+            return localDirMode(new java.io.File(lsDir), filter, out, copyDir);
         }
         if (src == null) { usage(); return 2; }
 
@@ -90,6 +118,9 @@ public class DesktopCli {
             core.load(disk, src);
             long ms = System.currentTimeMillis() - t0;
             print("条目数: " + core.entries.size() + "  (解析 " + ms + " ms)");
+            if (searchKw != null) {
+                return searchMode(core, unitSel, searchKw, out);
+            }
             boolean fsMode = showUnits || lsPath != null || catPath != null || treeDepth >= 0;
             if (core.entries.isEmpty() && !fsMode) return 0;
 
@@ -108,7 +139,8 @@ public class DesktopCli {
             if (filter != null) print("筛选后 " + show.size() + " 项, 共 " + RangeClient.humanSize(total));
             else print("合计 " + RangeClient.humanSize(total));
 
-            if (!all && names.isEmpty() && !showUnits && lsPath == null && catPath == null && treeDepth < 0) return 0;
+            if (!all && names.isEmpty() && !showUnits && lsPath == null && catPath == null
+                    && treeDepth < 0) return 0;
 
             // ---------- 文件级浏览 ----------
             if (showUnits || lsPath != null || catPath != null || treeDepth >= 0) {
@@ -260,6 +292,93 @@ public class DesktopCli {
 
     private static String trunc2(String s, int n) {
         return s.length() <= n ? s : s.substring(0, n - 2) + "..";
+    }
+
+    /** 本地目录：--lsdir 列文件, --copydir 顺带拷到输出目录。 */
+    private static int localDirMode(java.io.File dir, String filter, String out, boolean copy) {
+        if (!dir.isDirectory()) { print("不是目录: " + dir); return 2; }
+        java.util.List<DesktopCore.Entry> list = LocalScan.scan(dir, filter, 0);
+        long total = 0;
+        print(String.format("%-6s %-58s %12s", "序号", "相对路径", "大小"));
+        for (int i = 0; i < list.size(); i++) {
+            DesktopCore.Entry e = list.get(i);
+            total += Math.max(0, e.size);
+            print(String.format("%-6d %-58s %12s", i, trunc(e.name, 58), RangeClient.humanSize(e.size)));
+        }
+        print("合计 " + list.size() + " 个文件, " + RangeClient.humanSize(total));
+        if (!copy) return 0;
+        java.io.File dirOut = new java.io.File(out, "copydir_" + System.currentTimeMillis() / 1000);
+        int ok = 0, bad = 0;
+        for (DesktopCore.Entry e : list) {
+            java.io.File f = LocalScan.safeTarget(dirOut, e.name);
+            try {
+                f.getParentFile().mkdirs();
+                e.extractTo(f);
+                ok++;
+            } catch (Exception ex) {
+                bad++;
+                print("  ✗ " + e.name + ": " + ex.getMessage());
+            }
+        }
+        print("拷贝完成: " + ok + " 成功, " + bad + " 失败 -> " + dirOut.getAbsolutePath());
+        return bad == 0 ? 0 : 1;
+    }
+
+    /** 在镜像里递归搜关键字。 */
+    private static int searchMode(DesktopCore core, String unitSel, String kw, String out) {
+        FsBrowser.Fs fs;
+        try {
+            if (core.units.isEmpty()) {
+                fs = core.openWholeFs();
+            } else {
+                FsBrowser.Unit unit = pickUnit(core, unitSel);
+                if (unit == null) { print("没找到单元: " + unitSel); return 2; }
+                fs = core.openFs(unit);
+            }
+        } catch (Exception e) {
+            print("打开文件系统失败: " + e.getMessage());
+            return 2;
+        }
+        if (fs == null) {
+            // 归档类源 (zip/tar/7z) 没有文件系统, 退一步搜条目名
+            java.util.List<DesktopCore.Entry> hits = new java.util.ArrayList<>();
+            for (DesktopCore.Entry e : core.entries) {
+                if (e.name.toLowerCase().contains(kw.toLowerCase())) hits.add(e);
+            }
+            print(String.format("%-6s %-58s %12s", "序号", "条目", "大小"));
+            for (int i = 0; i < hits.size(); i++) {
+                print(String.format("%-6d %-58s %12s", i, trunc(hits.get(i).name, 58),
+                        RangeClient.humanSize(hits.get(i).size)));
+            }
+            print("命中 " + hits.size() + " 项 (按条目名匹配)");
+            return 0;
+        }
+        java.util.List<FsBrowser.FsEntry> hits = new java.util.ArrayList<>();
+        walkSearch(fs, "/", kw.toLowerCase(), hits, 0);
+        print(String.format("%-6s %-58s %12s", "序号", "路径", "大小"));
+        for (int i = 0; i < hits.size(); i++) {
+            FsBrowser.FsEntry e = hits.get(i);
+            print(String.format("%-6d %-58s %12s", i, trunc(e.path, 58), RangeClient.humanSize(e.size)));
+        }
+        print("命中 " + hits.size() + " 项" + (hits.size() >= 5000 ? " (已截断)" : ""));
+        return 0;
+    }
+
+    private static void walkSearch(FsBrowser.Fs fs, String dir, String kw,
+                                   java.util.List<FsBrowser.FsEntry> hits, int depth) {
+        if (depth > 12 || hits.size() >= 5000) return;
+        java.util.List<FsBrowser.FsEntry> kids;
+        try {
+            kids = fs.list(dir);
+        } catch (Exception e) {
+            return;
+        }
+        for (FsBrowser.FsEntry en : kids) {
+            if (hits.size() >= 5000) return;
+            String p = en.path == null ? "" : en.path;
+            if (p.toLowerCase().contains(kw)) hits.add(en);
+            if (en.dir) walkSearch(fs, p.startsWith("/") ? p : "/" + p, kw, hits, depth + 1);
+        }
     }
 
     private static String trunc(String s, int n) {

@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP="ImgExtract"
-VER="1.3"
+VER="1.7"
 DIST="$ROOT/dist"
 WORK="$ROOT/build/pkg_all"
 PROXY="${https_proxy:-}"
