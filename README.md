@@ -107,8 +107,8 @@ macOS 如果提示「无法验证开发者」：
 xattr -dr com.apple.quarantine ImgExtract.app
 ```
 
-Windows 想装进开始菜单的人用 `ImgExtract-win64-setup.exe`（向导）或
-`ImgExtract-win64.msi`（`msiexec /i xxx.msi /qn` 静默批装）。
+想装进开始菜单的人用 `ImgExtract-win64-setup.exe`（双击走向导，或
+`ImgExtract-win64-setup.exe /quiet` 静默装）。
 
 自己打包五个平台：
 

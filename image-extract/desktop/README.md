@@ -208,8 +208,7 @@ mkdir -p build/pkg && cp dist/ImgExtract.jar build/pkg/
 | 平台 | 文件 | 用法 |
 |---|---|---|
 | Windows x64 | `ImgExtract-win64.exe` | **双击**，首次解压到 `%LOCALAPPDATA%\ImgExtract\app_<hash>`，之后秒开 |
-| Windows x64 | `ImgExtract-win64-setup.exe` | 想进开始菜单就双击这个，向导走完即可 |
-| Windows x64 | `ImgExtract-win64.msi` | `msiexec /i ImgExtract-win64.msi /qn` 静默批装 |
+| Windows x64 | `ImgExtract-win64-setup.exe` | 想进开始菜单就双击这个；`/quiet` 静默装 |
 | Linux x64 | `ImgExtract-linux-x64.run` | `chmod +x` 后双击或 `./ImgExtract-linux-x64.run` |
 | Linux aarch64 | `ImgExtract-linux-aarch64.run` | 同上，ARM 服务器 / 树莓派 |
 | macOS Intel | `ImgExtract-macos-x64.zip` | 里面是 `ImgExtract.app`，拖进应用程序，双击 |
@@ -283,7 +282,7 @@ bash package_all.sh    # 出五个平台的免安装包到 dist/
 
 ## 实测
 
-Ubuntu 24.04（WSL）跑 `ImgExtract-linux-x64.tar.gz`：
+Ubuntu 24.04（WSL）跑 `ImgExtract-linux-x64.run`：
 
 ```
 ./jre/bin/java -version          -> Temurin 17.0.21
