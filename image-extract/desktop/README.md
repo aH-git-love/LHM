@@ -200,3 +200,77 @@ mkdir -p build/pkg && cp dist/ImgExtract.jar build/pkg/
 | 分享到其他 App | 有 | 直接打开输出目录 |
 
 一句话：**功能只多不少**。唯一少的是「分享到微信」这种手机系统能力。
+
+---
+
+## 下载（全平台免安装）
+
+| 平台 | 文件 | 大小 | 需要装 Java |
+|---|---|---|---|
+| Windows x64 | `ImgExtract-windows-x64.zip` | 30.2 MB | 不用 |
+| Linux x64 | `ImgExtract-linux-x64.tar.gz` | 44.7 MB | 不用 |
+| Linux aarch64 | `ImgExtract-linux-aarch64.tar.gz` | 43.9 MB | 不用 |
+| macOS Intel | `ImgExtract-macos-x64.tar.gz` | 36.0 MB | 不用 |
+| macOS Apple Silicon | `ImgExtract-macos-aarch64.tar.gz` | 40.9 MB | 不用 |
+| 任意平台 | `ImgExtract.jar` | 159 KB | 需要 Java 17+ |
+
+Linux / macOS：
+
+```bash
+tar -xzf ImgExtract-linux-x64.tar.gz
+cd ImgExtract-linux-x64
+./ImgExtract super.img --units
+./ImgExtract super.img --unit system_a --ls /
+./ImgExtract super.img --unit system_a --cat /system/build.prop
+./ImgExtract gui          # 图形界面
+```
+
+`ImgExtract` 和 `jre/bin/java` 在 tar 里已经是 755，解压直接能跑，不用 `chmod`。
+
+Windows：解压 zip，跑 `ImgExtract.cmd`，或把 `ImgExtract.cmd` 所在目录加进 PATH。
+
+## 自己打包五个平台
+
+```bash
+cd image-extract/desktop
+export JAVA_HOME=<JDK 17>
+bash build.sh          # 出 dist/ImgExtract.jar
+bash package_all.sh    # 出五个平台的免安装包到 dist/
+```
+
+`package_all.sh` 的策略：
+
+- 本机架构复用本地 JDK；Windows 用 `jlink` 精简出 45 MB 运行时，
+  只带 `java.base / java.desktop / java.net.http` 等必需模块
+- 其它架构从 Adoptium 拉官方 Temurin JRE 17（Linux/macOS 各两个架构）
+- JRE 里删掉 `jmods / legal / man / README / NOTICE`，Windows 包从 113 MB 降到 30 MB
+- tar 用 `mkdist_tar.py` 打：Windows 的 `chmod` 写不进 tar，可执行位会全丢，
+  所以按 POSIX 权限统一写（启动器和 `jre/bin/*` 给 755，其余 644，目录 755）
+- zip 用 `mkdist_zip.py` 打：避开 7z 在 MSYS 下的路径差异
+
+## 实测
+
+Ubuntu 24.04（WSL）跑 `ImgExtract-linux-x64.tar.gz`：
+
+```
+./jre/bin/java -version          -> Temurin 17.0.21
+ls -l ImgExtract                 -> -rwxr-xr-x
+8.3 GB super.img --units         -> 9 个分区，erofs 全识别
+--ls /                           -> app/bin/etc/lib/lib32/lib64，共 6 项
+--get super/system_a --out .     -> 830.53 MB，11822 ms
+--unit system_a --cat /etc/public.libraries.txt
+                                 -> 549 B，md5 e86fdfd26fe1e22d93ee4e9753d7a785
+```
+
+同一文件在 Linux 侧复算 md5 一致。Windows 侧用 `ImgExtract.cmd` 跑同一镜像结果相同。
+
+---
+
+## 版本对照
+
+| 版本 | 新增 |
+|---|---|
+| v1.4 | 全平台桌面版（Windows/Linux/macOS 五平台包） |
+| v1.3 | 整目录递归导出 + 解析/提取可取消 |
+| v1.2 | 手机端文件浏览 + 5 个安全修复 |
+| v1.1 | 条目提取 + 双端同源 |
