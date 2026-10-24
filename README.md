@@ -119,9 +119,24 @@ bash build.sh          # 出 dist/ImgExtract.jar
 bash package_all.sh    # 出五个平台的免安装包
 ```
 
+Windows 那两个单文件产物单独两步（顺序不能换）：
+
+```bash
+bash package.sh                              # jpackage app-image + portable.zip
+python mkstage_win.py                        # jlink 精简 stage -> exe 用的 zip
+python mkdist_exe_cs.py                      # 拼出 ImgExtract-win64.exe
+```
+
 打包脚本说明：本机架构复用本地 JDK（Windows 用 `jlink` 精简），其它架构从 Adoptium
 拉官方 Temurin JRE 17。tar 用 `mkdist_tar.py` 打，POSIX 权限位才会正确——
 Windows 的 `chmod` 写不进 tar，这是踩过的坑。
+
+`mkstage_win.py` 单独存在的原因：单文件 exe 的载荷必须是 jlink 精简运行时
+（45 MB → 压完 29.9 MB），直接拿 jpackage 的 app-image（130 MB → 压完 45 MB）
+打出来的包会大一倍，因为 app-image 的 runtime 没 `--strip-debug --compress=2`。
+这个坑踩过一次：打出来的 v1.7 exe 里装的还是上一版 jar，因为 `mkdist_exe_cs.py`
+读到了 dist 里残留的旧 zip。现在 `mkdist_exe_cs.py` 在缺 zip 时会从
+`dist/ImgExtract/` 现压一份，并且 `mkstage_win.py` 会重建 stage，不会再用到残留。
 
 图形界面两个页签：**条目提取**（搜索 / 排序 / 多选批量）和 **文件浏览**（进分区看目录树，
 双击进出、双击导出）。命令行：

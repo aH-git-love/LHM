@@ -7,6 +7,7 @@ C# 用系统自带 .NET Framework 4 的 csc 编译，零第三方依赖。
 解压用 ZipArchive（System.IO.Compression.dll），不用 FileSystem 那个程序集。
 """
 import os
+import zipfile
 import subprocess
 import sys
 
@@ -161,9 +162,33 @@ def find_csc():
     return None
 
 
+def ensure_zip():
+    """ZIP_SRC 是 package.sh 的产物 (dist/ImgExtract 的 zip)。
+    dist/ImgExtract/ 在就直接压一份, 免得必须先跑 package.sh 才能出 exe。"""
+    if os.path.isfile(ZIP_SRC):
+        return True
+    app_dir = os.path.join(DIST, 'ImgExtract')
+    if not os.path.isdir(app_dir):
+        print('缺 %s , 也没找到 %s' % (ZIP_SRC, app_dir))
+        print('先跑: bash package.sh   (会生成 dist/ImgExtract 和 portable.zip)')
+        return False
+    print('没找到 %s, 现在从 dist/ImgExtract 现场压一个' % os.path.basename(ZIP_SRC))
+    with zipfile.ZipFile(ZIP_SRC, 'w', zipfile.ZIP_DEFLATED,
+                         compresslevel=9) as z:
+        for base, dirs, files in os.walk(app_dir):
+            rel_base = os.path.relpath(base, DIST).replace(chr(92), '/')
+            if not files and not dirs:
+                z.writestr(rel_base + '/', '')
+            for f in files:
+                full = os.path.join(base, f)
+                z.write(full, (rel_base + '/' + f).replace(chr(92), '/'))
+    print('  %s  %.1f MB' % (os.path.basename(ZIP_SRC),
+                             os.path.getsize(ZIP_SRC) / 1048576.0))
+    return True
+
+
 def main():
-    if not os.path.isfile(ZIP_SRC):
-        print('缺', ZIP_SRC)
+    if not ensure_zip():
         return 1
 
     csc = find_csc()

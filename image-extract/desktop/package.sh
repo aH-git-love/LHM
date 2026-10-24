@@ -9,7 +9,7 @@
 # 产物:
 #   desktop/dist/ImgExtract.jar
 #   desktop/dist/ImgExtract/            (免安装目录, 含运行时)
-#   desktop/直链提取-桌面版-win64.zip    (分发用)
+#   desktop/dist/ImgExtract-win64-portable.zip   (分发用, mkdist_exe_cs.py 的输入)
 #
 # 注意: jpackage 的 --input 目录必须只放 jar。如果把 dist 整个丢进去,
 #       输出目录会被递归包含, 生成超长嵌套路径, Windows 自己都删不掉。
@@ -21,6 +21,7 @@ cd "$ROOT"
 
 APP_NAME="ImgExtract"
 APP_VERSION="1.7"
+DIST="$ROOT/dist"
 
 # ---- 定位 JDK ----
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/jar" ]; then
@@ -57,16 +58,18 @@ cp dist/ImgExtract.jar "build/pkg/"
     --dest dist --win-console --java-options -Dfile.encoding=UTF-8 2>&1 | tail -3
 
 echo "== 3. 打 zip =="
-ZIP="$ROOT/直链提取-桌面版-win64.zip"
+# zip 内顶层必须是 ImgExtract/, 所以在 dist 里打, 名字定死给 mkdist_exe_cs.py 用
+ZIPNAME="ImgExtract-win64-portable.zip"
+ZIP="$DIST/$ZIPNAME"
 rm -f "$ZIP"
 if command -v 7z >/dev/null 2>&1; then
-    7z a -tzip -mx=5 "$ZIP" "dist/$APP_NAME" >/dev/null
+    ( cd "$DIST" && 7z a -tzip -mx=9 "$ZIPNAME" "$APP_NAME" >/dev/null )
 elif command -v 7za >/dev/null 2>&1; then
-    7za a -tzip -mx=5 "$ZIP" "dist/$APP_NAME" >/dev/null
+    ( cd "$DIST" && 7za a -tzip -mx=9 "$ZIPNAME" "$APP_NAME" >/dev/null )
 elif [ -x "/c/Program Files/7-Zip/7z.exe" ]; then
-    "/c/Program Files/7-Zip/7z.exe" a -tzip -mx=5 "$ZIP" "dist/$APP_NAME" >/dev/null
+    ( cd "$DIST" && "/c/Program Files/7-Zip/7z.exe" a -tzip -mx=9 "$ZIPNAME" "$APP_NAME" >/dev/null )
 elif command -v zip >/dev/null 2>&1; then
-    ( cd dist && zip -r -5 -q "$ZIP" "$APP_NAME" )
+    ( cd "$DIST" && zip -r -9 -q "$ZIPNAME" "$APP_NAME" )
 else
     echo "   警告: 找不到压缩工具, 跳过 zip"
     ZIP=""
