@@ -302,6 +302,7 @@ ls -l ImgExtract                 -> -rwxr-xr-x
 
 | 版本 | 新增 |
 |---|---|
+| v1.8 | 独立「镜像解析」自动识别页、音视频分离（yt-dlp + ffmpeg 转 mp3）、毛玻璃 UI、背景图上传、字体自选 |
 | v1.7 | 本地目录提取、镜像内搜索、debug 日志开关、`--dir` / `--search` 启动参数 |
 | v1.6 | 桌面端合并 Material 3 视觉 + 补齐取消 + 历史敏感数据清除 |
 | v1.5 | 单文件即用：Windows 双击 / Linux `.run` / macOS `.app` |

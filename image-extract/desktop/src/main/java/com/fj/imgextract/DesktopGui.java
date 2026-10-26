@@ -5,9 +5,11 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import javax.imageio.ImageIO;
 
 /**
  * Material 3 配色，与手机端 app/src/main/res/values/colors.xml 完全一致。
@@ -125,8 +127,19 @@ final class M3 {
         }
     }
 
-    /** Material 用的字体栈：苹方/微软雅黑/Noto，找不到就回落系统默认。 */
+    /** 用户自选字体；空串回落内置栈。由 AppConfig 在启动时设。 */
+    static String fontOverride = "";
+    /** 基础字号（用户可调）。 */
+    static int sizeBase = 13;
+
+    /** Material 用的字体栈：优先用户自选，其次苹方/微软雅黑/Noto，找不到回落系统默认。 */
     static Font font(float size, boolean bold) {
+        float px = sizeBase + (size - 13f);
+        if (fontOverride != null && !fontOverride.isEmpty()) {
+            Font f = new Font(fontOverride, bold ? Font.BOLD : Font.PLAIN, Math.round(px));
+            if (!f.getFamily().equalsIgnoreCase(Font.DIALOG) || fontOverride.equalsIgnoreCase(Font.DIALOG))
+                return f;
+        }
         String[] stack = {"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC",
                           "Source Han Sans SC", "WenQuanYi Micro Hei"};
         java.awt.GraphicsEnvironment ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
@@ -134,12 +147,12 @@ final class M3 {
         for (String n : ge.getAvailableFontFamilyNames()) avail.add(n.toLowerCase());
         for (String n : stack) {
             if (avail.contains(n.toLowerCase())) {
-                return new Font(n, bold ? Font.BOLD : Font.PLAIN, Math.round(size));
+                return new Font(n, bold ? Font.BOLD : Font.PLAIN, Math.round(px));
             }
         }
         Font base = UIManager.getFont("Label.font");
-        if (base == null) base = new Font(Font.SANS_SERIF, bold ? Font.BOLD : Font.PLAIN, Math.round(size));
-        return base.deriveFont(bold ? Font.BOLD : Font.PLAIN, size);
+        if (base == null) base = new Font(Font.SANS_SERIF, bold ? Font.BOLD : Font.PLAIN, Math.round(px));
+        return base.deriveFont(bold ? Font.BOLD : Font.PLAIN, px);
     }
 
     /** 主按钮（MaterialButton 的 filled 变体）。 */
@@ -201,6 +214,18 @@ final class M3 {
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         b.setOpaque(false);
     }
+
+    /** 半透明表面色：叠在背景图上就是毛玻璃。alpha 由 AppConfig.glassAlpha 控制。 */
+    static Color glass(Color base) {
+        int a = Math.round(255 * Math.max(0.15f, Math.min(1f, AppConfig.glassAlpha)));
+        return new Color(base.getRed(), base.getGreen(), base.getBlue(), a);
+    }
+
+    /** 比基础表面更透一档，用在卡片里再套卡片时。 */
+    static Color glassDeep(Color base) {
+        int a = Math.round(255 * Math.max(0.10f, Math.min(1f, AppConfig.glassAlpha * 0.72f)));
+        return new Color(base.getRed(), base.getGreen(), base.getBlue(), a);
+    }
 }
 
 /**
@@ -242,7 +267,16 @@ public class DesktopGui {
     private String fsPath = "";
     private int fsBase = 0;
 
+    // 外观：背景层（自带模糊）+ 背景图缓存
+    private BackgroundRoot root;
+    private BufferedImage bgImg;
+    private JTabbedPane mainTabs;
+
     public static void main(String[] args) {
+        // 先读 UI 偏好（背景/字体/毛玻璃），再 apply 才能用上
+        AppConfig.load();
+        M3.fontOverride = AppConfig.fontFamily;
+        M3.sizeBase = AppConfig.fontSize;
         // Nimbus：跨平台一致，颜色全归 UIManager 管；系统 LAF 会无视大半颜色键
         try {
             for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
@@ -278,15 +312,24 @@ public class DesktopGui {
         frame.setSize(1180, 760);
         frame.setLocationRelativeTo(null);
 
+        // 背景层：有背景图就模糊铺满，没有就走内置渐变；所有面板半透明叠在上面
+        root = new BackgroundRoot();
+        root.setLayout(new BorderLayout());
+        frame.setContentPane(root);
+        loadBackground();
+
         // 顶部: 源输入
         JPanel top = new JPanel(new BorderLayout(6, 0));
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
         JButton parseBtn = new JButton("解析");
         JButton openBtn = new JButton("本地文件");
         JButton dirBtn = new JButton("本地目录");
+        JButton cfgBtn = new JButton("外观");
         M3.primary(parseBtn);
         M3.outlined(openBtn);
         M3.outlined(dirBtn);
+        M3.outlined(cfgBtn);
+        cfgBtn.addActionListener(e -> openSettings());
         JPanel left = new JPanel(new BorderLayout(4, 0));
         left.add(new JLabel("源:"), BorderLayout.WEST);
         urlField.setToolTipText("https 直链, 或本地 .img/.zip/.tgz/.tar/.bin 路径");
@@ -297,6 +340,7 @@ public class DesktopGui {
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         btns.add(openBtn);
         btns.add(dirBtn);
+        btns.add(cfgBtn);
         btns.add(parseBtn);
         // 键盘流：开了就能直接粘地址 + 回车，不用先点输入框
         frame.getRootPane().setDefaultButton(parseBtn);
@@ -371,10 +415,10 @@ public class DesktopGui {
             }
         });
 
-        table.setBackground(M3.SURFACE);
+        table.setBackground(M3.glass(M3.SURFACE));
         table.setForeground(M3.ON_SURFACE);
         table.setOpaque(true);
-        table.getTableHeader().setBackground(M3.SURFACE_CONTAINER_HIGH);
+        table.getTableHeader().setBackground(M3.glassDeep(M3.SURFACE_CONTAINER_HIGH));
         table.getTableHeader().setForeground(M3.ON_SURFACE);
         table.getTableHeader().setFont(M3.font(13f, true));
         table.getTableHeader().setReorderingAllowed(false);
@@ -387,7 +431,8 @@ public class DesktopGui {
             @Override public Component getTableCellRendererComponent(JTable t, Object v,
                     boolean isSel, boolean hasFocus, int row, int col) {
                 Component c = super.getTableCellRendererComponent(t, v, isSel, hasFocus, row, col);
-                if (!isSel) c.setBackground(row % 2 == 0 ? M3.SURFACE : M3.SURFACE_CONTAINER_LOW);
+                setOpaque(true);
+                if (!isSel) c.setBackground(row % 2 == 0 ? M3.glass(M3.SURFACE) : M3.glassDeep(M3.SURFACE_CONTAINER_LOW));
                 setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
                 return c;
             }
@@ -395,23 +440,31 @@ public class DesktopGui {
 
         JScrollPane tablePane = new JScrollPane(table);
         tablePane.setBorder(BorderFactory.createTitledBorder("镜像条目 (点第一列勾选, 支持中文过滤)"));
-        tablePane.getViewport().setBackground(M3.SURFACE);
+        tablePane.setOpaque(false);
+        tablePane.getViewport().setOpaque(false);
+        tablePane.getViewport().setBackground(M3.glass(M3.SURFACE));
 
         // 日志
         logArea.setEditable(false);
         logArea.setLineWrap(false);
         logArea.setFont(M3.font(12.5f, false));
         logArea.setForeground(M3.ON_SURFACE);
-        logArea.setBackground(M3.SURFACE_CONTAINER_LOW);
+        logArea.setBackground(M3.glass(M3.SURFACE_CONTAINER_LOW));
         logArea.setCaretColor(M3.PRIMARY);
+        logArea.setOpaque(true);
         JScrollPane logPane = new JScrollPane(logArea);
         logPane.setBorder(BorderFactory.createTitledBorder("日志"));
-        logPane.getViewport().setBackground(M3.SURFACE_CONTAINER_LOW);
+        logPane.setOpaque(false);
+        logPane.getViewport().setOpaque(false);
+        logPane.getViewport().setBackground(M3.glass(M3.SURFACE_CONTAINER_LOW));
         logPane.setPreferredSize(new Dimension(0, 200));
 
         JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("镜像解析 (自动识别)", buildParsePanel());
         tabs.addTab("条目提取 (分区/容器)", tablePane);
         tabs.addTab("文件浏览 (分区内 / erofs / ext4 / fat / ntfs)", buildFsPanel());
+        tabs.addTab("音视频分离", buildMediaPanel());
+        mainTabs = tabs;
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, logPane);
         split.setResizeWeight(0.72);
 
@@ -459,18 +512,23 @@ public class DesktopGui {
         right.add(statusLabel, BorderLayout.EAST);
         bottom.add(right, BorderLayout.CENTER);
 
-        for (Component c : new Component[]{top, bar, north, bottom, right, acts,
-                split, tabs, tablePane, logPane, quick, btns, left}) {
+        // 毛玻璃：面板用半透明表面色，背景图/渐变透过来就是磨砂感
+        for (Component c : new Component[]{north, bottom, right, acts, quick, btns, left, bar}) {
             if (c instanceof JComponent) {
                 ((JComponent) c).setOpaque(true);
-                c.setBackground(M3.SURFACE);
+                c.setBackground(M3.glass(M3.SURFACE));
             }
         }
-        ((JComponent) frame.getContentPane()).setBackground(M3.SURFACE);
+        // 顶栏/底栏再透一档，让背景更明显
+        top.setOpaque(false);
+        split.setOpaque(false);
+        split.setBackground(new Color(0, 0, 0, 0));
+        split.setBorder(null);
+        tabs.setOpaque(false);
 
-        frame.add(north, BorderLayout.NORTH);
-        frame.add(split, BorderLayout.CENTER);
-        frame.add(bottom, BorderLayout.SOUTH);
+        root.add(north, BorderLayout.NORTH);
+        root.add(split, BorderLayout.CENTER);
+        root.add(bottom, BorderLayout.SOUTH);
 
         parseBtn.addActionListener(e -> parse(urlField.getText().trim()));
         openBtn.addActionListener(e -> pickLocal());
@@ -531,6 +589,7 @@ public class DesktopGui {
                     model.setData(list);
                     updateStatus();
                     refreshUnits();
+                    refreshParseInfo();
                     long total = 0;
                     for (DesktopCore.Entry e : list) total += Math.max(0, e.size);
                     log("目录扫描完成: " + list.size() + " 个文件, 共 " + RangeClient.humanSize(total));
@@ -664,6 +723,7 @@ public class DesktopGui {
                 model.setData(core.entries);
                 updateStatus();
                 refreshUnits();
+                refreshParseInfo();
                 if (pendingSearch != null) {
                     searchField.setText(pendingSearch);
                     pendingSearch = null;
@@ -783,13 +843,383 @@ public class DesktopGui {
         });
     }
 
+    // ================= 镜像解析（独立自动识别页） =================
+
+    /** 镜像解析页：输入源后自动识别类型，列出检测到的格式/分区表/文件系统。 */
+    private JPanel buildParsePanel() {
+        JPanel root = new JPanel(new BorderLayout(8, 8));
+        root.setOpaque(false);
+        root.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+
+        // 顶部输入：这里必须是独立输入框，Swing 一个组件只能挂一个父容器，
+        // 直接复用 urlField 会把它从顶栏挪走
+        JPanel head = new JPanel(new BorderLayout(6, 0));
+        head.setOpaque(false);
+        final JTextField parseSrc = new JTextField();
+        styleField(parseSrc);
+        parseSrc.setToolTipText("镜像路径 / 直链 / 压缩包，回车即解析");
+        JButton goBtn = new JButton("解析");
+        M3.primary(goBtn);
+        head.add(parseSrc, BorderLayout.CENTER);
+        head.add(goBtn, BorderLayout.EAST);
+        goBtn.addActionListener(e -> {
+            String v = parseSrc.getText().trim();
+            if (v.isEmpty()) { log("先填源"); return; }
+            urlField.setText(v);
+            parse(v);
+        });
+        parseSrc.addActionListener(e -> {
+            String v = parseSrc.getText().trim();
+            if (v.isEmpty()) return;
+            urlField.setText(v);
+            parse(v);
+        });
+        // 顶栏改了源，这边跟着同步
+        urlField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            void sync() { if (!parseSrc.getText().equals(urlField.getText())) parseSrc.setText(urlField.getText()); }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { sync(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { sync(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { sync(); }
+        });
+
+        // 识别结果卡片
+        JPanel card = new JPanel(new BorderLayout(6, 6));
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createTitledBorder("识别结果（自动）"));
+        JTextArea info = new JTextArea();
+        info.setEditable(false);
+        info.setLineWrap(true);
+        info.setFont(M3.font(13f, false));
+        info.setForeground(M3.ON_SURFACE);
+        info.setBackground(M3.glass(M3.SURFACE_CONTAINER_LOW));
+        info.setOpaque(true);
+        info.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        card.add(info, BorderLayout.CENTER);
+
+        // 解析时把识别信息写进这个面板
+        parseInfoArea = info;
+
+        JButton detailBtn = new JButton("进入条目提取 / 文件浏览");
+        M3.outlined(detailBtn);
+        detailBtn.addActionListener(e -> {
+            if (mainTabs != null) mainTabs.setSelectedIndex(1);
+        });
+        card.add(detailBtn, BorderLayout.SOUTH);
+
+        root.add(head, BorderLayout.NORTH);
+        root.add(card, BorderLayout.CENTER);
+        return root;
+    }
+
+    private javax.swing.JTextArea parseInfoArea;
+
+    // ================= 音视频分离 =================
+
+    private JPanel buildMediaPanel() {
+        JPanel root = new JPanel(new BorderLayout(8, 8));
+        root.setOpaque(false);
+        root.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+
+        JPanel head = new JPanel(new BorderLayout(6, 0));
+        head.setOpaque(false);
+        JTextField urlMedia = new JTextField();
+        styleField(urlMedia);
+        urlMedia.setToolTipText("粘贴视频/音乐链接：YouTube / B站 / 网易云 / QQ音乐 / 抖音 等");
+        JButton go = new JButton("开始");
+        JButton probeBtn = new JButton("预览信息");
+        JButton outBtn2 = new JButton("输出目录");
+        M3.primary(go); M3.outlined(probeBtn); M3.text(outBtn2);
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.setOpaque(false);
+        row.add(urlMedia, BorderLayout.CENTER);
+        JPanel rb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        rb.setOpaque(false);
+        rb.add(probeBtn); rb.add(outBtn2); rb.add(go);
+        row.add(rb, BorderLayout.EAST);
+        head.add(row, BorderLayout.NORTH);
+        root.add(head, BorderLayout.NORTH);
+
+        // 模式 + 当前输出
+        JPanel opt = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        opt.setOpaque(false);
+        opt.add(new JLabel("模式:"));
+        JComboBox<String> mode = new JComboBox<>(new String[]{"提取音频(mp3)", "保留视频(mp4)"});
+        mode.setFont(M3.font(13f, false));
+        mode.setBackground(M3.glass(M3.SURFACE));
+        mode.setForeground(M3.ON_SURFACE);
+        opt.add(mode);
+        opt.add(new JLabel("  Cookies:"));
+        JComboBox<String> ck = new JComboBox<>(new String[]{"匿名", "Chrome 登录态", "Edge 登录态", "Firefox 登录态"});
+        ck.setFont(M3.font(12.5f, false));
+        ck.setToolTipText("需要登录/VIP 才能听完整音源时选浏览器登录态");
+        opt.add(ck);
+        opt.add(new JLabel("  输出:"));
+        JLabel outLbl = new JLabel(outDir.getAbsolutePath());
+        outLbl.setForeground(M3.ON_SURFACE_VARIANT);
+        opt.add(outLbl);
+        root.add(opt, BorderLayout.CENTER);
+
+        // 进度卡片
+        JPanel prog = new JPanel(new BorderLayout(6, 6));
+        prog.setOpaque(false);
+        prog.setBorder(BorderFactory.createTitledBorder("处理日志"));
+        JTextArea ma = new JTextArea();
+        ma.setEditable(false); ma.setLineWrap(true);
+        ma.setFont(M3.font(12.5f, false));
+        ma.setForeground(M3.ON_SURFACE);
+        ma.setBackground(M3.glass(M3.SURFACE_CONTAINER_LOW));
+        ma.setOpaque(true);
+        ma.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        prog.add(new JScrollPane(ma), BorderLayout.CENTER);
+        root.add(prog, BorderLayout.SOUTH);
+
+        outBtn2.addActionListener(e -> { chooseOutDir(); outLbl.setText(outDir.getAbsolutePath()); });
+        probeBtn.addActionListener(e -> {
+            String u = urlMedia.getText().trim();
+            if (u.isEmpty()) { ma.setText("先填链接"); return; }
+            new SwingWorker<String, String>() {
+                @Override protected String doInBackground() { return MediaExtractor.probe(u, s -> publish(s)); }
+                @Override protected void process(List<String> c) { for (String s : c) ma.append(s + "\n"); }
+                @Override protected void done() { try { String r = get(); ma.append(r == null ? "无法预览（可能失效/需登录）\n" : "信息: " + r + "\n"); } catch (Exception ex) { ma.append("预览失败: " + ex.getMessage() + "\n"); } }
+            }.execute();
+        });
+        go.addActionListener(e -> {
+            String u = urlMedia.getText().trim();
+            if (u.isEmpty()) { ma.setText("先填链接\n"); return; }
+            MediaExtractor.Kind k = mode.getSelectedIndex() == 1 ? MediaExtractor.Kind.VIDEO : MediaExtractor.Kind.AUDIO;
+            String browser = null;
+            switch (ck.getSelectedIndex()) {
+                case 1: browser = "chrome"; break;
+                case 2: browser = "edge"; break;
+                case 3: browser = "firefox"; break;
+                default: browser = null;
+            }
+            final String ckBrowser = browser;
+            ma.setText("");
+            new SwingWorker<File, String>() {
+                @Override protected File doInBackground() throws Exception {
+                    return MediaExtractor.extract(u, outDir, k, ckBrowser, s -> publish(s));
+                }
+                @Override protected void process(List<String> c) { for (String s : c) { ma.append(s + "\n"); log(s); } }
+                @Override protected void done() {
+                    try {
+                        File f = get();
+                        ma.append("完成 -> " + f.getAbsolutePath() + "\n");
+                        if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(f.getParentFile());
+                    } catch (Exception ex) {
+                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                        if (cause instanceof MediaExtractor.MissingTool) {
+                            ma.append("缺组件: " + cause.getMessage() + "\n");
+                        } else {
+                            ma.append("失败: " + cause.getMessage() + "\n");
+                        }
+                    }
+                }
+            }.execute();
+        });
+        return root;
+    }
+
+    // ================= 外观 / 背景 =================
+
+    /** 背景根面板：模糊铺背景图，或画内置渐变；子面板半透明叠上来 = 毛玻璃。 */
+    private final class BackgroundRoot extends JPanel {
+        BackgroundRoot() { super(new BorderLayout()); }
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            int w = getWidth(), h = getHeight();
+            Graphics2D g2 = (Graphics2D) g;
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            if (bgImg != null) {
+                // 铺满 + 居中裁剪
+                double s = Math.max((double) w / bgImg.getWidth(), (double) h / bgImg.getHeight());
+                int dw = (int) (bgImg.getWidth() * s), dh = (int) (bgImg.getHeight() * s);
+                int dx = (w - dw) / 2, dy = (h - dh) / 2;
+                BufferedImage blurred = (AppConfig.bgBlur > 0) ? blur(bgImg, AppConfig.bgBlur) : bgImg;
+                g2.drawImage(blurred, dx, dy, dw, dh, null);
+                // 压一层浅色蒙版，保证文字可读
+                g2.setColor(new Color(251, 248, 253, 70));
+                g2.fillRect(0, 0, w, h);
+            } else {
+                GradientPaint gp = new GradientPaint(0, 0, new Color(0x35, 0x63, 0xE9),
+                        0, h, new Color(0xD, 0x1B, 0x4B));
+                g2.setPaint(gp);
+                g2.fillRect(0, 0, w, h);
+            }
+        }
+    }
+
+    /** 简单 box 模糊（多次均值），够毛玻璃用。 */
+    private static BufferedImage blur(BufferedImage src, int radius) {
+        if (radius <= 0) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        int r = Math.min(radius, 12);
+        int[] in = new int[w * h];
+        int[] tmp = new int[w * h];
+        src.getRGB(0, 0, w, h, in, 0, w);
+        for (int pass = 0; pass < 2; pass++) {
+            // 横向
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int sum = 0, cnt = 0;
+                    for (int k = -r; k <= r; k++) {
+                        int xx = x + k;
+                        if (xx >= 0 && xx < w) { sum += in[y * w + xx]; cnt++; }
+                    }
+                    tmp[y * w + x] = sum / cnt;
+                }
+            }
+            // 纵向
+            for (int x = 0; x < w; x++) {
+                for (int y = 0; y < h; y++) {
+                    int sum = 0, cnt = 0;
+                    for (int k = -r; k <= r; k++) {
+                        int yy = y + k;
+                        if (yy >= 0 && yy < h) { sum += tmp[yy * w + x]; cnt++; }
+                    }
+                    in[y * w + x] = sum / cnt;
+                }
+            }
+        }
+        out.setRGB(0, 0, w, h, in, 0, w);
+        return out;
+    }
+
+    private void loadBackground() {
+        File f = AppConfig.bgFile();
+        if (f == null) { bgImg = null; return; }
+        try { bgImg = ImageIO.read(f); }
+        catch (Exception e) { bgImg = null; }
+        frame.repaint();
+    }
+
+    /** 外观设置弹窗：背景图上传、字体选择、字号、毛玻璃强度。 */
+    private void openSettings() {
+        JDialog d = new JDialog(frame, "外观设置", true);
+        d.setLayout(new BorderLayout(10, 10));
+        d.setSize(460, 360);
+        d.setLocationRelativeTo(frame);
+
+        JPanel p = new JPanel(new GridLayout(0, 1, 8, 8));
+        p.setOpaque(false);
+        p.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+
+        // 背景图
+        JPanel bgRow = new JPanel(new BorderLayout(6, 0)); bgRow.setOpaque(false);
+        JLabel bgLbl = new JLabel(AppConfig.bgFile() == null ? "(默认渐变)" : AppConfig.bgFile().getName());
+        bgLbl.setForeground(M3.ON_SURFACE_VARIANT);
+        JButton pickBg = new JButton("上传背景图");
+        M3.outlined(pickBg);
+        JButton clearBg = new JButton("清除");
+        M3.text(clearBg);
+        bgRow.add(bgLbl, BorderLayout.CENTER);
+        JPanel bb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0)); bb.setOpaque(false);
+        bb.add(pickBg); bb.add(clearBg);
+        bgRow.add(bb, BorderLayout.EAST);
+        pickBg.addActionListener(e -> {
+            JFileChooser fc = new JFileChooser();
+            fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("图片", "png", "jpg", "jpeg", "webp"));
+            if (fc.showOpenDialog(d) == JFileChooser.APPROVE_OPTION) {
+                AppConfig.bgImage = fc.getSelectedFile().getAbsolutePath();
+                bgLbl.setText(fc.getSelectedFile().getName());
+                loadBackground();
+            }
+        });
+        clearBg.addActionListener(e -> { AppConfig.bgImage = ""; bgImg = null; bgLbl.setText("(默认渐变)"); frame.repaint(); });
+        p.add(new JLabel("背景图：")); p.add(bgRow);
+
+        // 字体
+        java.awt.GraphicsEnvironment ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
+        java.util.List<String> fonts = new ArrayList<>();
+        fonts.add("(默认 微软雅黑/苹方)");
+        for (String n : ge.getAvailableFontFamilyNames()) {
+            Font test = new Font(n, Font.PLAIN, 12);
+            if (!test.getFamily().equalsIgnoreCase(Font.DIALOG) && !fonts.contains(n)) fonts.add(n);
+        }
+        JComboBox<String> fontBox = new JComboBox<>(fonts.toArray(new String[0]));
+        if (AppConfig.fontFamily.isEmpty()) fontBox.setSelectedIndex(0);
+        else { for (int i = 0; i < fonts.size(); i++) if (fonts.get(i).equals(AppConfig.fontFamily)) fontBox.setSelectedIndex(i); }
+        p.add(new JLabel("字体：")); p.add(fontBox);
+
+        // 字号
+        JLabel sizeLbl = new JLabel("字号：" + AppConfig.fontSize);
+        JSlider sizeS = new JSlider(11, 18, AppConfig.fontSize);
+        sizeS.setOpaque(false);
+        sizeS.setMajorTickSpacing(1); sizeS.setSnapToTicks(true); sizeS.setPaintTicks(true); sizeS.setPaintLabels(true);
+        p.add(sizeLbl); p.add(sizeS);
+        sizeS.addChangeListener(e -> sizeLbl.setText("字号：" + sizeS.getValue()));
+
+        // 毛玻璃强度（越小越透）
+        JLabel alphaLbl = new JLabel("面板不透明度：" + Math.round(AppConfig.glassAlpha * 100) + "%");
+        JSlider alphaS = new JSlider(35, 100, Math.round(AppConfig.glassAlpha * 100));
+        alphaS.setOpaque(false); alphaS.setMajorTickSpacing(5); alphaS.setSnapToTicks(true); alphaS.setPaintTicks(true); alphaS.setPaintLabels(true);
+        p.add(alphaLbl); p.add(alphaS);
+        alphaS.addChangeListener(e -> alphaLbl.setText("面板不透明度：" + alphaS.getValue() + "%"));
+
+        d.add(p, BorderLayout.CENTER);
+
+        JButton apply = new JButton("应用并保存");
+        M3.primary(apply);
+        JButton toolsBtn = new JButton("下载音视频组件");
+        M3.outlined(toolsBtn);
+        JButton close = new JButton("关闭");
+        M3.outlined(close);
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0)); foot.setOpaque(false);
+        foot.add(toolsBtn); foot.add(close); foot.add(apply);
+        d.add(foot, BorderLayout.SOUTH);
+
+        toolsBtn.addActionListener(e -> {
+            toolsBtn.setEnabled(false);
+            new SwingWorker<Void, String>() {
+                @Override protected Void doInBackground() throws Exception {
+                    MediaExtractor.ensureTools(s -> publish(s));
+                    return null;
+                }
+                @Override protected void process(List<String> c) {
+                    for (String s : c) log(s);
+                }
+                @Override protected void done() {
+                    toolsBtn.setEnabled(true);
+                    try {
+                        get();
+                        JOptionPane.showMessageDialog(d, "组件就绪，可以直接在「音视频分离」页用了。",
+                                "完成", JOptionPane.INFORMATION_MESSAGE);
+                    } catch (Exception ex) {
+                        Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                        JOptionPane.showMessageDialog(d, "下载失败: " + c.getMessage()
+                                + "\n可手动把 yt-dlp.exe 和 ffmpeg.exe 放到程序目录的 tools/ 下。",
+                                "失败", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+
+        apply.addActionListener(e -> {
+            AppConfig.fontFamily = fontBox.getSelectedIndex() == 0 ? "" : (String) fontBox.getSelectedItem();
+            AppConfig.fontSize = sizeS.getValue();
+            AppConfig.glassAlpha = alphaS.getValue() / 100f;
+            AppConfig.save();
+            // 立刻生效：重设字体覆盖 + 重画背景
+            M3.fontOverride = AppConfig.fontFamily;
+            M3.sizeBase = AppConfig.fontSize;
+            frame.repaint();
+            log("外观已更新并保存（重启完全生效字体，面板透明度即时生效）");
+            d.dispose();
+        });
+        close.addActionListener(e -> d.dispose());
+        d.setVisible(true);
+    }
+
     // ================= 文件浏览 =================
 
     private JPanel buildFsPanel() {
         JPanel root = new JPanel(new BorderLayout(0, 4));
+        root.setOpaque(false);
 
         JPanel top = new JPanel(new BorderLayout(6, 0));
         top.setBorder(BorderFactory.createEmptyBorder(6, 6, 0, 6));
+        top.setOpaque(false);
         unitCombo.setPreferredSize(new Dimension(320, 26));
         JButton openBtn = new JButton("打开");
         JButton upBtn = new JButton("上级");
@@ -926,6 +1356,40 @@ public class DesktopGui {
         } else {
             log("文件浏览: " + core.units.size() + " 个可浏览单元, 选好点「打开」");
         }
+    }
+
+    /** 把自动识别结果写进「镜像解析」页。 */
+    private void refreshParseInfo() {
+        if (parseInfoArea == null) return;
+        if (localMode) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("源类型: 本地目录\n");
+            if (localRoot != null) sb.append("路径: ").append(localRoot.getAbsolutePath()).append('\n');
+            sb.append("可提取文件: ").append(model.data.size()).append(" 项\n\n");
+            sb.append("本地目录模式不走镜像解析，直接按关键字/后缀筛文件，\n提取时保留子目录层级。");
+            parseInfoArea.setText(sb.toString());
+            return;
+        }
+        if (core == null) return;
+        StringBuilder sb = new StringBuilder();
+        sb.append("源类型: ").append(core.kind == null || core.kind.isEmpty() ? "未知" : core.kind)
+                .append("\n总大小: ").append(RangeClient.humanSize(core.source.size()))
+                .append("\n可提取条目: ").append(core.entries.size()).append(" 项")
+                .append("\n可浏览单元: ").append(core.units.size()).append(" 个\n\n");
+        if (!core.units.isEmpty()) {
+            sb.append("分区 / 文件系统:\n");
+            for (int i = 0; i < core.units.size(); i++) {
+                FsBrowser.Unit u = core.units.get(i);
+                sb.append("  [").append(i).append("] ").append(u.name)
+                        .append("  ").append(RangeClient.humanSize(u.size));
+                if (u.fsType != null && !u.fsType.isEmpty()) sb.append("  (").append(u.fsType).append(")");
+                if (u.note != null && !u.note.isEmpty()) sb.append("  ").append(u.note);
+                sb.append("\n");
+            }
+        } else {
+            sb.append("（该源没有分区表，按整体内容解析）\n");
+        }
+        parseInfoArea.setText(sb.toString());
     }
 
     private void openUnit() {
