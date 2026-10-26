@@ -20,7 +20,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP_NAME="ImgExtract"
-APP_VERSION="1.7"
+APP_VERSION="1.8"
 DIST="$ROOT/dist"
 
 # ---- 定位 JDK ----
