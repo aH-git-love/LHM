@@ -36,8 +36,20 @@ public class TarGz {
 
     /** @param gzip 是否为 .tar.gz / .tgz */
     public TarGz(RangeClient.Disk img, boolean gzip) throws IOException {
+        this(img, gzip, null);
+    }
+
+    /** 带进度回调：gzip 顺序扫描必须在构造期就能上报，否则大包看起来像卡死。 */
+    public TarGz(RangeClient.Disk img, boolean gzip, Progress p) throws IOException {
+        this(img, gzip, p, null);
+    }
+
+    /** 带进度 + 边扫边推。 */
+    public TarGz(RangeClient.Disk img, boolean gzip, Progress p, Sink s) throws IOException {
         this.img = img;
         this.gzip = gzip;
+        this.progress = p;
+        this.sink = s;
         if (gzip) scanStream();
         else scanRandom();
     }
@@ -215,11 +227,14 @@ public class TarGz {
                 e.linkTarget = link;
                 if (e.name.endsWith("/")) e.name = e.name.substring(0, e.name.length() - 1);
 
+                // 头部一解析完就推送：条目立刻可见，不用等这坨数据跳完
+                entries.add(e);
+                if (sink != null) sink.entry(e);
+
                 long skipped = skip(in, size + pad);
                 off += size + pad;
                 tarSize = off;
-                if (skipped < size + pad) break;      // 数据体被截断 -> 不收录该条
-                entries.add(e);
+                if (skipped < size + pad) break;      // 数据体被截断 -> 停止
                 if (entries.size() > 100000) break;   // 防爆
             }
         } finally {
@@ -247,6 +262,21 @@ public class TarGz {
     public List<Entry> entries() { return entries; }
     public boolean isGzip() { return gzip; }
 
+    /** 扫描进度回调：done=已消费的压缩字节，total=压缩总长。 */
+    public interface Progress {
+        void at(long done, long total) throws IOException;
+    }
+
+    /** 边扫边推：每解析出一个条目就回调一次，大包不必等全量扫完。 */
+    public interface Sink {
+        void entry(Entry e) throws IOException;
+    }
+
+    private Progress progress;
+    private Sink sink;
+
+    public void setProgress(Progress p) { this.progress = p; }
+
     /** 找条目 (按完整路径, 容忍 "./" 前缀)。 */
     public Entry find(String path) {
         String p = path.startsWith("./") ? path.substring(2) : path;
@@ -259,23 +289,54 @@ public class TarGz {
         return null;
     }
 
-    /** 顺序流 (gzip 则包一层)。 */
+    /** 顺序流 (gzip 则包一层)。按 4MB 块预取，避免每 64KB 发一次 HTTP 请求。 */
     private InputStream stream() throws IOException {
+        final long total = img.size();
+        final int BLOCK = 4 * 1024 * 1024;
         final InputStream raw = new java.io.BufferedInputStream(new InputStream() {
-            private long pos = 0;
+            private long pos = 0;              // 已从块里交出去的绝对偏移
+            private byte[] block = new byte[0];
+            private int blockOff = 0;           // 当前块内已消费字节
+            private long blockStart = -1;       // 当前块起始绝对偏移
+            private long lastReport = 0;
+
+            private boolean fill() throws IOException {
+                if (blockOff < block.length) return true;
+                if (total > 0 && pos >= total) return false;
+                int want = (int) Math.min(BLOCK, total > 0 ? total - pos : BLOCK);
+                if (want <= 0) return false;
+                byte[] got = img.read(pos, want);
+                if (got.length == 0) return false;
+                block = got;
+                blockOff = 0;
+                blockStart = pos;
+                if (progress != null && pos - lastReport >= 4L * 1024 * 1024) {
+                    lastReport = pos;
+                    progress.at(pos, total);
+                }
+                return true;
+            }
+
             @Override public int read() throws IOException {
                 byte[] b = new byte[1];
                 int n = read(b, 0, 1);
                 return n < 0 ? -1 : (b[0] & 0xFF);
             }
+
             @Override public int read(byte[] b, int off, int len) throws IOException {
                 if (len <= 0) return 0;
-                int want = (int) Math.min(len, 8 * 1024 * 1024);
-                byte[] got = img.read(pos, want);
-                if (got.length == 0) return -1;
-                System.arraycopy(got, 0, b, off, got.length);
-                pos += got.length;
-                return got.length;
+                if (!fill()) return -1;
+                int avail = block.length - blockOff;
+                int n = Math.min(len, avail);
+                System.arraycopy(block, blockOff, b, off, n);
+                blockOff += n;
+                pos += n;
+                return n;
+            }
+
+            @Override public void close() throws IOException {
+                if (progress != null) progress.at(pos, total);
+                super.close();
             }
         }, 1 << 16);
         return gzip ? new GZIPInputStream(raw, 1 << 16) : raw;

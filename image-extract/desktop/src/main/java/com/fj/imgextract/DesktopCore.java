@@ -94,6 +94,10 @@ public class DesktopCore {
 
     public interface Log {
         void log(String s);
+        /** 进度上报：pct 0..100，note 是阶段说明。默认空实现，老调用方不用改。 */
+        default void progress(int pct, String note) { }
+        /** 边扫边出的条目（gzip 大包不必等全量扫完）。默认空实现。 */
+        default void onEntry(DesktopCore.Entry e) { }
     }
 
     public final List<Entry> entries = new ArrayList<>();
@@ -104,8 +108,15 @@ public class DesktopCore {
     public String kind = "";
     public RangeClient.Disk source;
     public String sourceLabel = "";
-    private final Log log;
+    private volatile Log log;
     private final File tmpDir;
+    /** 外部取消标记：gzip 长扫描时靠它中断。 */
+    public volatile boolean aborted = false;
+    /** 当前阶段的进度标签（扫描 / 提取某个文件）。 */
+    public volatile String phaseLabel = "";
+
+    /** 提取阶段换成另一个 Log，让进度回到提取 worker 而不是已结束的解析 worker。 */
+    public void setLog(Log l) { if (l != null) this.log = l; }
 
     public DesktopCore(Log log, File tmpDir) {
         this.log = log;
@@ -126,7 +137,9 @@ public class DesktopCore {
         source = d;
         sourceLabel = label;
         entries.clear();
+        log.progress(3, "连接");
         log.log("镜像: " + label + "  " + RangeClient.humanSize(d.size()));
+        log.progress(8, "识别");
         byte[] h = d.read(0, 6);
         if (isCrAU(h)) {
             kind = "payload";
@@ -279,6 +292,7 @@ public class DesktopCore {
                     zz.extract(idx, os);
                 }
             }));
+            if (showLog) log.progress(10 + 30 * i / Math.max(1, z.entries.size()), "解压 zip");
             // 只对 payload.bin / super.img 做一层内联展开, 避免无谓落盘
             if (z.isStored(i) && (lower.endsWith("payload.bin") || lower.endsWith("super.img"))) {
                 try {
@@ -300,26 +314,48 @@ public class DesktopCore {
     private void expandTar(RangeClient.Disk container, String prefix, boolean showLog) throws Exception {
         byte[] m = container.read(0, 2);
         boolean gz = m.length >= 2 && (m[0] & 0xFF) == 0x1F && (m[1] & 0xFF) == 0x8B;
-        TarGz tar = new TarGz(container, gz);
-        if (showLog) log.log("  tar 条目 " + tar.entries().size() + (gz ? " (gzip 顺序流)" : ""));
-        for (int i = 0; i < tar.entries().size(); i++) {
-            TarGz.Entry te = tar.entries().get(i);
+        if (showLog && gz) log.log("  gzip 顺序流: 边扫边列条目, 不用等全量扫完 (进度见进度条)");
+        // 扫描进度：gzip 顺序流最耗时，按已消费压缩字节报 5%..95%
+        TarGz.Progress pg = (done, total) -> {
+            if (aborted) throw new IOException("已取消");
+            if (total > 0) {
+                int pct = (int) (5 + 90L * done / total);
+                String label = phaseLabel.isEmpty() ? "扫描 tgz" : phaseLabel;
+                log.progress(Math.min(95, pct), label + " "
+                        + RangeClient.humanSize(done) + "/" + RangeClient.humanSize(total));
+            }
+        };
+        // 边扫边推：条目一出现就能在表格里看到、能直接选
+        final TarGz[] holder = new TarGz[1];
+        TarGz.Sink sink = te -> {
             final TarGz.Entry t0 = te;
             String lower = te.name.toLowerCase();
             String note = "";
             if (lower.endsWith("payload.bin")) note = "内嵌 payload";
             else if (lower.endsWith("super.img")) note = "内嵌 super";
-            entries.add(new Entry(prefix + te.name, "tar", te.size, te.dir, note, out -> {
-                tar.extractToFile(t0, out);
-            }));
-            if (!gz && !te.dir && (lower.endsWith("payload.bin") || lower.endsWith("super.img"))) {
-                try {
-                    SliceDisk sl = new SliceDisk(container, te.dataOff, te.size);
-                    if (lower.endsWith("payload.bin")) expandPayload(sl, prefix + te.name + "/", false);
-                    else if (isLp(sl)) expandLp(sl, prefix + te.name + "/", false);
-                    log.log("  展开内嵌 " + te.name + " (未压缩 tar 切片)");
-                } catch (Exception e) {
-                    log.log("  内嵌 " + te.name + " 展开失败: " + e.getMessage());
+            Entry en = new Entry(prefix + te.name, "tar", te.size, te.dir, note, out -> {
+                holder[0].extractToFile(t0, out);
+            });
+            entries.add(en);
+            if (showLog) log.onEntry(en);
+        };
+        TarGz tar = new TarGz(container, gz, pg, sink);
+        holder[0] = tar;
+        if (showLog) log.log("  tar 条目 " + tar.entries().size() + (gz ? " (gzip 顺序流)" : ""));
+        // 未压缩 tar 才能用切片零落盘展开内嵌镜像
+        if (!gz) {
+            for (int i = 0; i < tar.entries().size(); i++) {
+                TarGz.Entry te = tar.entries().get(i);
+                String lower = te.name.toLowerCase();
+                if (!te.dir && (lower.endsWith("payload.bin") || lower.endsWith("super.img"))) {
+                    try {
+                        SliceDisk sl = new SliceDisk(container, te.dataOff, te.size);
+                        if (lower.endsWith("payload.bin")) expandPayload(sl, prefix + te.name + "/", false);
+                        else if (isLp(sl)) expandLp(sl, prefix + te.name + "/", false);
+                        log.log("  展开内嵌 " + te.name + " (未压缩 tar 切片)");
+                    } catch (Exception e) {
+                        log.log("  内嵌 " + te.name + " 展开失败: " + e.getMessage());
+                    }
                 }
             }
         }

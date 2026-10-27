@@ -271,6 +271,11 @@ public class DesktopGui {
     private BackgroundRoot root;
     private BufferedImage bgImg;
     private JTabbedPane mainTabs;
+    /** 正在跑的解析内核，取消时置 aborted。 */
+    private volatile DesktopCore activeCore;
+    /** 扫描线程攒的增量条目，定时批量刷进表格。 */
+    private final List<DesktopCore.Entry> pendingEntries =
+            java.util.Collections.synchronizedList(new ArrayList<>());
 
     public static void main(String[] args) {
         // 先读 UI 偏好（背景/字体/毛玻璃），再 apply 才能用上
@@ -695,31 +700,73 @@ public class DesktopGui {
             Exception err;
 
             @Override protected Void doInBackground() {
+                java.util.Timer flush = null;
                 try {
-                    DesktopCore c = new DesktopCore(this::publish, new File(System.getProperty("java.io.tmpdir")));
+                    DesktopCore c = new DesktopCore(new DesktopCore.Log() {
+                        @Override public void log(String s) { publish(s); }
+                        @Override public void progress(int pct, String note) {
+                            publish("@@PROGRESS@" + Math.min(99, Math.max(0, pct)) + "@" + note);
+                        }
+                        @Override public void onEntry(DesktopCore.Entry e) { pendingEntries.add(e); }
+                    }, new File(System.getProperty("java.io.tmpdir")));
+                    activeCore = c;
+                    // 每 400ms 把攒下的条目一次性刷进表格，避免逐条 repaint 卡死 UI
+                    final java.util.Timer f = new java.util.Timer(true);
+                    flush = f;
+                    f.schedule(new java.util.TimerTask() {
+                        @Override public void run() {
+                            synchronized (pendingEntries) {
+                                if (pendingEntries.isEmpty()) return;
+                                final java.util.List<DesktopCore.Entry> batch =
+                                        new ArrayList<>(pendingEntries);
+                                pendingEntries.clear();
+                                SwingUtilities.invokeLater(() -> {
+                                    for (DesktopCore.Entry e : batch) model.addRow(e);
+                                    updateStatus();
+                                });
+                            }
+                        }
+                    }, 200, 400);
                     long t0 = System.currentTimeMillis();
                     RangeClient.Disk d = DesktopCore.open(src);
                     if (cancelled) { publish("已取消"); return null; }
                     c.load(d, src);
                     if (cancelled) { publish("已取消"); return null; }
                     long ms = System.currentTimeMillis() - t0;
+                    publish("@@PROGRESS@99@整理结果");
                     publish("解析完成: " + c.entries.size() + " 条, " + ms + " ms");
                     result = c;
                 } catch (Exception e) {
                     if (!cancelled) err = e;
+                } finally {
+                    if (flush != null) flush.cancel();
+                    activeCore = null;
                 }
                 return null;
             }
 
             @Override protected void process(List<String> chunks) {
-                for (String s : chunks) log(s);
+                for (String s : chunks) {
+                    if (s.startsWith("@@PROGRESS@")) {
+                        int a = s.indexOf('@', 11);
+                        try {
+                            int pct = Integer.parseInt(s.substring(11, a));
+                            showProgress(pct, s.substring(a + 1));
+                        } catch (Exception ignored) { }
+                    } else {
+                        log(s);
+                    }
+                }
             }
 
             @Override protected void done() {
+                if (err == null && !cancelled) showProgress(100, "解析");
                 busy(false, "就绪");
                 if (cancelled) { log("已取消"); return; }
                 if (err != null) { log("失败: " + err.getMessage()); return; }
                 core = result;
+                // 增量已加过的不再重复：直接整体重设一遍，保持与内核一致
+                synchronized (pendingEntries) { pendingEntries.clear(); }
                 model.setData(core.entries);
                 updateStatus();
                 refreshUnits();
@@ -738,19 +785,47 @@ public class DesktopGui {
 
     private void extract(final List<DesktopCore.Entry> todo) {
         if (todo == null || todo.isEmpty()) { log("没有选中任何条目"); return; }
+        // 后台还在扫 tgz 的话先停掉，别和提取抢带宽
+        DesktopCore scan = activeCore;
+        if (scan != null) {
+            scan.aborted = true;
+            log("已暂停后台扫描，优先提取");
+        }
         final File dir = new File(outDir, "extract_" + System.currentTimeMillis() / 1000);
         dir.mkdirs();
         cancelled = false;
         busy(true, "提取中 0/" + todo.size());
+        showProgress(0, "提取");
         log("开始提取 " + todo.size() + " 项 -> " + dir.getAbsolutePath());
         final long t0 = System.currentTimeMillis();
         final SwingWorker<Integer, String> w = new SwingWorker<Integer, String>() {
             int ok = 0, bad = 0;
 
             @Override protected Integer doInBackground() {
+                // 等后台扫描真正退出（最多 3s），再清取消标记，避免提取被误判成已取消
+                if (core != null && core.aborted) {
+                    for (int i = 0; i < 60 && activeCore != null; i++) {
+                        try { Thread.sleep(50); } catch (InterruptedException ignored) { }
+                    }
+                    core.aborted = false;
+                }
+                // 让条目里的进度回调指向本次提取 worker（解析 worker 已经结束）
+                if (core != null) {
+                    core.setLog(new DesktopCore.Log() {
+                        @Override public void log(String s) { publish(s); }
+                        @Override public void progress(int pct, String note) {
+                            publish("@@PROGRESS@" + Math.max(0, Math.min(100, pct)) + "@" + note);
+                        }
+                    });
+                }
                 for (int i = 0; i < todo.size(); i++) {
                     if (cancelled) { publish("已取消，停止在第 " + (i + 1) + " 项"); break; }
                     DesktopCore.Entry e = todo.get(i);
+                    if (core != null) core.phaseLabel = "提取 " + e.baseName();
+                    // 多项时给出条目级进度兜底
+                    if (todo.size() > 1) {
+                        setProgress(i * 100 / todo.size());
+                    }
                     File out = LocalScan.GROUP.equals(e.group)
                             ? LocalScan.safeTarget(dir, e.name)
                             : new File(dir, e.baseName());
@@ -774,14 +849,22 @@ public class DesktopGui {
                         bad++;
                         publish("✗ " + e.name + ": " + ex.getMessage());
                     }
-                    setProgress((i + 1) * 100 / todo.size());
+                    if (todo.size() > 1) setProgress((i + 1) * 100 / todo.size());
                 }
                 return ok;
             }
 
             @Override protected void process(List<String> chunks) {
-                for (String s : chunks) log(s);
-                statusLabel.setText("提取中 " + Math.min(100, getProgress()) + "%");
+                for (String s : chunks) {
+                    if (s.startsWith("@@PROGRESS@")) {
+                        int a = s.indexOf('@', 11);
+                        try {
+                            showProgress(Integer.parseInt(s.substring(11, a)), s.substring(a + 1));
+                        } catch (Exception ignored) { }
+                    } else {
+                        log(s);
+                    }
+                }
             }
 
             @Override protected void done() {
@@ -804,9 +887,10 @@ public class DesktopGui {
 
     /** 中断当前任务：置标记 + 让 worker 收尾。与手机端同语义。 */
     private void cancelWork() {
-        if (worker == null || worker.isDone()) return;
         cancelled = true;
-        worker.cancel(false);
+        DesktopCore c = activeCore != null ? activeCore : core;
+        if (c != null) c.aborted = true;   // gzip 长扫描/提取靠这个立刻退出
+        if (worker != null && !worker.isDone()) worker.cancel(false);
         log("已请求取消，正在收尾...");
         statusLabel.setText("取消中...");
     }
@@ -814,9 +898,23 @@ public class DesktopGui {
     private void busy(boolean on, String msg) {
         progress.setVisible(on);
         progress.setIndeterminate(on);
+        progress.setValue(0);
+        if (on) progress.setStringPainted(false);
         cancelBtn.setVisible(on);
         cancelBtn.setEnabled(on);
         statusLabel.setText(msg);
+    }
+
+    /** 实时进度：pct 0..100，同时更新状态栏和进度条文字。 */
+    private void showProgress(int pct, String note) {
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        progress.setVisible(true);
+        progress.setIndeterminate(false);
+        progress.setStringPainted(true);
+        progress.setValue(pct);
+        progress.setString(pct + "%");
+        if (note != null && !note.isEmpty()) statusLabel.setText(note + " " + pct + "%");
     }
 
     private void updateStatus() {
@@ -1534,6 +1632,14 @@ public class DesktopGui {
             data.addAll(list);
             for (int i = 0; i < data.size(); i++) sel.add(false);
             fireTableDataChanged();
+        }
+
+        /** 边扫边加：追加一行并通知表格。 */
+        void addRow(DesktopCore.Entry e) {
+            int i = data.size();
+            data.add(e);
+            sel.add(false);
+            fireTableRowsInserted(i, i);
         }
 
         void reset() { setData(new ArrayList<>()); }
