@@ -739,7 +739,7 @@ public class DesktopGui {
                             publish("@@PROGRESS@" + Math.min(99, Math.max(0, pct)) + "@" + note);
                         }
                         @Override public void onEntry(DesktopCore.Entry e) { pendingEntries.add(e); }
-                    }, new File(System.getProperty("java.io.tmpdir")));
+                    }, Locations.tmpDir());
                     activeCore = c;
                     // 每 400ms 把攒下的条目一次性刷进表格，避免逐条 repaint 卡死 UI
                     final java.util.Timer f = new java.util.Timer(true);

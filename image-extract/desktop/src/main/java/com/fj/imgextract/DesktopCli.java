@@ -111,7 +111,7 @@ public class DesktopCli {
         }
         if (src == null) { usage(); return 2; }
 
-        DesktopCore core = new DesktopCore(DesktopCli::print, new File(System.getProperty("java.io.tmpdir")));
+        DesktopCore core = new DesktopCore(DesktopCli::print, Locations.tmpDir());
         try {
             long t0 = System.currentTimeMillis();
             RangeClient.Disk disk = DesktopCore.open(src);

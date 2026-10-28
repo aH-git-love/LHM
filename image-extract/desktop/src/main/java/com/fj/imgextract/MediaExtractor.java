@@ -250,9 +250,9 @@ final class MediaExtractor {
         return null;
     }
 
-    /** 组件目录：固定放用户目录，不随启动位置漂移。 */
+    /** 组件目录：跟 exe 同盘同级的 .ImgExtract/tools，不写 C 盘用户目录。见 Locations。 */
     static File toolsDir() {
-        return new File(System.getProperty("user.home"), ".imgextract" + File.separator + "tools");
+        return Locations.toolsDir();
     }
 
     private static File localTool(String name) {

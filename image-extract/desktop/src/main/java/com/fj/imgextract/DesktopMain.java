@@ -5,6 +5,8 @@ package com.fj.imgextract;
  */
 public class DesktopMain {
     public static void main(String[] args) {
+        // 在任何文件操作前，把临时目录迁到可移植位置（不再写 %TEMP% / C 盘）
+        Locations.adoptTempDir();
         if (args.length == 0) {
             DesktopGui.main(args);
             return;

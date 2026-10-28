@@ -8,15 +8,15 @@ import java.io.OutputStream;
 import java.util.Properties;
 
 /**
- * 桌面端 UI 偏好持久化：背景图、字体家族、字号、毛玻璃强度。
+ * 桌面端 UI 偏好持久化：背景图、字体家族、字号、毛玻璃强度、输出目录。
  *
- * 存在 ~/.imgextract/ui.properties，不动仓库里的任何文件，
- * 换机器/删掉这个目录就回到默认外观。
+ * 存在 <可移植根>/.ImgExtract/ui.properties（可移植根优先取 exe 同目录，
+ * 见 Locations），不写 user.home / %LOCALAPPDATA%，换机器删这个目录即回默认。
  */
 final class AppConfig {
 
-    private static final File DIR = new File(System.getProperty("user.home"), ".imgextract");
-    private static final File FILE = new File(DIR, "ui.properties");
+    private static final File DIR = Locations.dataDir();
+    private static final File FILE = Locations.uiConfigFile();
     private static final Properties P = new Properties();
 
     /** 背景图绝对路径；空串表示用内置渐变。 */
