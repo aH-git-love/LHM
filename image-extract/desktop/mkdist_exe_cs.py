@@ -127,7 +127,9 @@ static class Program
             string exe = (gui && File.Exists(javaw)) ? javaw : java;
 
             var sb2 = new StringBuilder();
-            sb2.Append("-Dfile.encoding=UTF-8 -jar ").Append(Quote(jar));
+            // 把 exe 所在目录告诉程序，默认输出目录就落在用户放 exe 的那一层
+            sb2.Append("-Dfile.encoding=UTF-8 -Dimgextract.home=").Append(Quote(exDir));
+            sb2.Append(" -jar ").Append(Quote(jar));
             if (gui) sb2.Append(" gui");
             else foreach (string a in args) sb2.Append(' ').Append(Quote(a));
 

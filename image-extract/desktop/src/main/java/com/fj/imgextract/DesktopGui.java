@@ -256,6 +256,13 @@ public class DesktopGui {
     }
 
     private static File defaultOutDir() {
+        // 1) 单文件 exe 会把它自己所在目录传进来 -> 输出就生成在用户放 exe 的那一层
+        String home = System.getProperty("imgextract.home", "").trim();
+        if (!home.isEmpty()) {
+            File h = new File(home);
+            if (h.isDirectory()) return new File(h, "ImgExtract_out");
+        }
+        // 2) 自带 JRE 的目录版：jar 在 <app>/lib/ 下，输出放 <app>/ImgExtract_out
         try {
             String p = DesktopGui.class.getProtectionDomain()
                     .getCodeSource().getLocation().toURI().getPath();
