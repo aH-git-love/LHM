@@ -243,7 +243,29 @@ public class DesktopGui {
     private final JTable table = new JTable(model);
     private JFileChooser chooser = new JFileChooser();
     private DesktopCore core;
-    private File outDir = new File("out");
+    /** 输出目录：优先用上次选的，否则 exe/jar 同目录下的 ImgExtract_out（便携，不写 C 盘用户目录）。 */
+    private File outDir = resolveOutDir();
+
+    private static File resolveOutDir() {
+        String saved = AppConfig.outDir;
+        if (saved != null && !saved.isEmpty()) {
+            File f = new File(saved);
+            if (f.isDirectory()) return f;
+        }
+        return defaultOutDir();
+    }
+
+    private static File defaultOutDir() {
+        try {
+            String p = DesktopGui.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI().getPath();
+            File here = new File(p).getParentFile();
+            if (here != null && here.isDirectory()) {
+                return new File(here, "ImgExtract_out");
+            }
+        } catch (Exception ignored) { }
+        return new File("ImgExtract_out");
+    }
 
     // 中断支持：与手机端 ExtractFragment.cancelWork() 对齐
     private SwingWorker<?, ?> worker;
@@ -560,6 +582,8 @@ public class DesktopGui {
         chooser.setCurrentDirectory(outDir);
         if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
             outDir = chooser.getSelectedFile();
+            AppConfig.outDir = outDir.getAbsolutePath();
+            AppConfig.save();
             log("输出目录: " + outDir.getAbsolutePath());
         }
     }

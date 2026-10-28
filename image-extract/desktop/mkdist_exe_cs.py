@@ -38,6 +38,7 @@ static class Program
         try
         {
             string me = Process.GetCurrentProcess().MainModule.FileName;
+            string exDir = Path.GetDirectoryName(me);
             byte[] all = File.ReadAllBytes(me);
 
             string hash;
@@ -49,9 +50,8 @@ static class Program
                 hash = sb.ToString().Substring(0, 10);
             }
 
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ImgExtract", "app_" + hash);
+            // 便携：解压到 exe 同目录的 .ImgExtract_app ，不写 C:\Users\...\AppData
+            string dir = Path.Combine(exDir, ".ImgExtract_app_" + hash);
             string marker = Path.Combine(dir, ".ok");
 
             if (!File.Exists(marker))

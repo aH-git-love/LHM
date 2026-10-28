@@ -29,6 +29,8 @@ final class AppConfig {
     static float glassAlpha = 0.78f;
     /** 背景图模糊半径（0 = 不模糊）。 */
     static int bgBlur = 6;
+    /** 上次选择的输出目录；空串表示用 exe/jar 同目录下的 ImgExtract_out。 */
+    static String outDir = "";
 
     private AppConfig() { }
 
@@ -44,6 +46,7 @@ final class AppConfig {
             fontSize = parseInt(P.getProperty("font.size"), 13);
             glassAlpha = parseFloat(P.getProperty("glass.alpha"), 0.78f);
             bgBlur = parseInt(P.getProperty("bg.blur"), 6);
+            outDir = P.getProperty("out.dir", "");
         } catch (Exception ignored) {
             // 配置坏了就当默认，不能因为读配置失败起不来
         }
@@ -57,6 +60,7 @@ final class AppConfig {
             P.setProperty("font.size", String.valueOf(fontSize));
             P.setProperty("glass.alpha", String.valueOf(glassAlpha));
             P.setProperty("bg.blur", String.valueOf(bgBlur));
+            P.setProperty("out.dir", outDir == null ? "" : outDir);
             try (OutputStream out = new FileOutputStream(FILE)) {
                 P.store(out, "ImgExtract desktop UI prefs");
             }
