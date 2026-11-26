@@ -1,6 +1,6 @@
 """Windows 单文件自解压 EXE（C# 启动器 + zip 载荷）。
 
-双击 -> 首次解压到 %LOCALAPPDATA%\\ImgExtract\\app_<hash> -> 起 GUI。
+双击 -> 首次解压到 EXE 同目录的 .ImgExtract_app_<hash> -> 起 GUI。
 之后再双击直接启动。不装、不要管理员、不写注册表。
 
 C# 用系统自带 .NET Framework 4 的 csc 编译，零第三方依赖。
@@ -165,27 +165,23 @@ def find_csc():
 
 
 def ensure_zip():
-    """ZIP_SRC 是 package.sh 的产物 (dist/ImgExtract 的 zip)。
-    dist/ImgExtract/ 在就直接压一份, 免得必须先跑 package.sh 才能出 exe。"""
-    if os.path.isfile(ZIP_SRC):
-        return True
-    app_dir = os.path.join(DIST, 'ImgExtract')
-    if not os.path.isdir(app_dir):
-        print('缺 %s , 也没找到 %s' % (ZIP_SRC, app_dir))
-        print('先跑: bash package.sh   (会生成 dist/ImgExtract 和 portable.zip)')
+    """The launcher consumes mkstage_win.py's flat jlink layout."""
+    if not os.path.isfile(ZIP_SRC):
+        print('缺少 portable ZIP，请先运行: python mkstage_win.py')
         return False
-    print('没找到 %s, 现在从 dist/ImgExtract 现场压一个' % os.path.basename(ZIP_SRC))
-    with zipfile.ZipFile(ZIP_SRC, 'w', zipfile.ZIP_DEFLATED,
-                         compresslevel=9) as z:
-        for base, dirs, files in os.walk(app_dir):
-            rel_base = os.path.relpath(base, DIST).replace(chr(92), '/')
-            if not files and not dirs:
-                z.writestr(rel_base + '/', '')
-            for f in files:
-                full = os.path.join(base, f)
-                z.write(full, (rel_base + '/' + f).replace(chr(92), '/'))
-    print('  %s  %.1f MB' % (os.path.basename(ZIP_SRC),
-                             os.path.getsize(ZIP_SRC) / 1048576.0))
+    try:
+        with zipfile.ZipFile(ZIP_SRC) as archive:
+            required = {'lib/ImgExtract.jar', 'jre/bin/java.exe', 'ImgExtract.cmd'}
+            if not required.issubset(archive.namelist()):
+                print('portable ZIP 布局错误，请先运行: python mkstage_win.py')
+                return False
+            with open(os.path.join(DIST, 'ImgExtract.jar'), 'rb') as current:
+                if archive.read('lib/ImgExtract.jar') != current.read():
+                    print('portable ZIP 含旧 JAR，请重新运行: python mkstage_win.py')
+                    return False
+    except (OSError, zipfile.BadZipFile) as exc:
+        print('portable ZIP 校验失败: %s' % type(exc).__name__)
+        return False
     return True
 
 
@@ -199,7 +195,7 @@ def main():
         return 1
     print('csc:', csc)
 
-    work = os.path.join('C:', os.sep, 'tmp', 'csbuild')
+    work = os.path.join(ROOT, 'build', 'csbuild')
     os.makedirs(work, exist_ok=True)
     cs = os.path.join(work, 'Launcher.cs')
     with open(cs, 'w', encoding='utf-8') as f:

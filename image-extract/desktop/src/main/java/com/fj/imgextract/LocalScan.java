@@ -119,7 +119,10 @@ public final class LocalScan {
              FileOutputStream os = new FileOutputStream(out)) {
             byte[] buf = new byte[1 << 16];
             int n;
-            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("已取消");
+                os.write(buf, 0, n);
+            }
         }
     }
 

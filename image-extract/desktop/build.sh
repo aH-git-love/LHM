@@ -12,7 +12,7 @@
 #       排除 3 个 Android 专用类 (MainActivity / ItemPicker / SimpleFileProvider)。
 #       手机端和桌面端因此跑同一套内核。
 
-set -e
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 CORE="$ROOT/../android/app/src/main/java/com/fj/imgextract"
@@ -44,10 +44,9 @@ find "$CORE" -name '*.java' \
     ! -name 'SimpleFileProvider.java' > "$BUILD/core.list"
 find "$SRC" -name '*.java' > "$BUILD/desktop.list"
 
-cat "$BUILD/core.list" "$BUILD/desktop.list" | tr '\n' ' ' > "$BUILD/all.list"
-# shellcheck disable=SC2046
+mapfile -t SOURCES < <(cat "$BUILD/core.list" "$BUILD/desktop.list")
 "$JAVA_BIN/javac" -encoding UTF-8 -nowarn -d "$CLASSES" \
-    -source 17 -target 17 $(cat "$BUILD/all.list")
+    --release 17 "${SOURCES[@]}"
 
 echo "== 打包 fat jar =="
 "$JAVA_BIN/jar" --create --file "$JAR" --main-class com.fj.imgextract.DesktopMain \

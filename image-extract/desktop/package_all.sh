@@ -15,13 +15,13 @@
 #          其它架构从 Adoptium 拉官方 JRE 17, 失败则该平台只出 tar 内嵌 jar,
 #          并生成 run.sh / run.cmd 由用户自带 java 跑。
 
-set -u
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP="ImgExtract"
-VER="1.8"
+VER="$(tr -d '\r\n' < "$ROOT/VERSION")"
 DIST="$ROOT/dist"
 WORK="$ROOT/build/pkg_all"
 PROXY="${https_proxy:-}"
@@ -144,7 +144,7 @@ cp -r lib "$W/lib"
 printf '%s' "$RUN_WIN" > "$W/ImgExtract.cmd"
 unix2dos "$W/ImgExtract.cmd" 2>/dev/null || sed -i 's/$/\r/' "$W/ImgExtract.cmd"
 cp README.txt "$W/"
-if [ -f "$JAVA_HOME/lib/jrt-fs.jar" ] && [ -f "$JAVA_HOME/bin/java.exe" ]; then
+if [ -f "${JAVA_HOME:-}/lib/jrt-fs.jar" ] && [ -f "${JAVA_HOME:-}/bin/java.exe" ]; then
     # 本机就是 Windows: 用 jlink 精简出运行时, 别把整个 JDK 塞进去
     rm -rf "$W/jre"
     "$JAVA_BIN/jlink" --add-modules java.base,java.desktop,java.logging,java.naming,java.net.http,java.management,java.xml,java.security.jgss,jdk.crypto.ec,jdk.unsupported \

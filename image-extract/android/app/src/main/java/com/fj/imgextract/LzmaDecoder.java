@@ -473,13 +473,15 @@ final class LzmaDecoder {
         // state reset: LZMA2 的 state reset 重置匹配状态
         state = Base.StateInit();
         rep0 = rep1 = rep2 = rep3 = 0;
-        prevByte = 0;
+        // State reset preserves the dictionary, including the previous literal byte.
+        // A raw chunk followed by control 0xC0..0xDF still uses that byte as context.
     }
 
     /** 清空窗口(LZMA2 dict reset)。 */
     void resetWindow() {
         m_OutWindow._pos = 0;
         m_OutWindow._streamPos = 0;
+        prevByte = 0;
     }
 
     /**

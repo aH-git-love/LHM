@@ -418,4 +418,12 @@ print('  + %-22s %9d B (%d 个文件)' % ('t_many.tgz', len(many_gz), MANY_N))
 for i in (0, 1, 150, 299):
     wfile('many_%d.bin' % i, bytes(((i * 13 + j) & 0xFF) for j in range(4096 + i)))
 
+# Raw chunks followed by a state/properties reset must preserve literal history.
+# This reproduces the layout observed in a real LineageOS boot payload operation.
+_rng = random.Random(15112026)
+_mixed = bytes(_rng.getrandbits(8) for _ in range(970000))
+_mixed += (b'\xf7\x67\xee\x05literal-context-regression\n' * 40000)
+wfile('codec_mixed_src.bin', _mixed)
+wfile('codec_mixed.xz', lzma.compress(_mixed, preset=6))
+
 print('== 完成: %s ==' % OUT)

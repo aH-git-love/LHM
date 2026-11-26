@@ -9,6 +9,7 @@ macOS .zip 结构: ImgExtract.app/Contents/{Info.plist, MacOS/ImgExtract, Resour
 """
 import io
 import os
+from pathlib import Path
 import sys
 import tarfile
 import zipfile
@@ -16,6 +17,7 @@ import zipfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+VERSION = (Path(ROOT) / 'VERSION').read_text(encoding='utf-8').strip()
 DIST = os.path.join(ROOT, 'dist')
 WORK = os.path.join(ROOT, 'build', 'pkg_all')
 
@@ -90,8 +92,8 @@ INFO_PLIST = '''<?xml version="1.0" encoding="UTF-8"?>
     <key>CFBundleName</key><string>ImgExtract</string>
     <key>CFBundleDisplayName</key><string>ImgExtract</string>
     <key>CFBundleIdentifier</key><string>com.fj.imgextract</string>
-    <key>CFBundleVersion</key><string>1.4</string>
-    <key>CFBundleShortVersionString</key><string>1.4</string>
+    <key>CFBundleVersion</key><string>{version}</string>
+    <key>CFBundleShortVersionString</key><string>{version}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>ImgExtract</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -168,7 +170,7 @@ def build_mac_app(arch, stage):
     add(res, None, 0o755, True)
     add(res + '/lib', None, 0o755, True)
     add(res + '/jre', None, 0o755, True)
-    add(app + '/Contents/Info.plist', INFO_PLIST.encode('utf-8'), 0o644)
+    add(app + '/Contents/Info.plist', INFO_PLIST.format(version=VERSION).encode('utf-8'), 0o644)
     add(app + '/Contents/MacOS/ImgExtract', MAC_LAUNCHER.encode('utf-8'), 0o755)
 
     for root, dirs, files in os.walk(stage):

@@ -14,13 +14,13 @@
 # 注意: jpackage 的 --input 目录必须只放 jar。如果把 dist 整个丢进去,
 #       输出目录会被递归包含, 生成超长嵌套路径, Windows 自己都删不掉。
 
-set -e
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP_NAME="ImgExtract"
-APP_VERSION="1.9"
+APP_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
 DIST="$ROOT/dist"
 
 # ---- 定位 JDK ----
@@ -79,9 +79,9 @@ fi
 echo "== 4. 冒烟 =="
 EXE="dist/$APP_NAME/$APP_NAME.exe"
 if [ -x "$EXE" ]; then
-    "$EXE" --help 2>&1 | head -3
+    "$EXE" --help 2>&1 | sed -n '1,3p'
 elif [ -x "dist/$APP_NAME/bin/$APP_NAME" ]; then
-    "dist/$APP_NAME/bin/$APP_NAME" --help 2>&1 | head -3
+    "dist/$APP_NAME/bin/$APP_NAME" --help 2>&1 | sed -n '1,3p'
 fi
 
 echo ""

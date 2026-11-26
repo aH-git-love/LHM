@@ -588,6 +588,13 @@ public class CoreTest {
             return out.length + "B 一致";
         });
 
+        t("xz 原始块切换压缩块保留上下文", () -> {
+            byte[] mixed = read("codec_mixed_src.bin");
+            byte[] out = XzDecoder.decodeAll(read("codec_mixed.xz"));
+            expect(Arrays.equals(mixed, out), "raw-to-LZMA2 content mismatch");
+            return out.length + "B 一致";
+        });
+
         t("bzip2 解码", () -> {
             byte[] out = Bzip2Decoder.decodeAll(read("codec.bz2"));
             expect(Arrays.equals(src, out), "长度 " + out.length + "/" + src.length);

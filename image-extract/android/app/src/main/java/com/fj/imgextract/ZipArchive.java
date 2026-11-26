@@ -196,13 +196,15 @@ final class ZipArchive {
         int nameLen = u16(lfh, 26);
         int extraLen = u16(lfh, 28);
         long dataOff = e.localOff + 30L + nameLen + extraLen;
-        if (dataOff + e.csize > fileSize) throw new IOException("压缩数据越界");
+        if (e.size < 0 || e.csize < 0 || dataOff < 0 || dataOff > fileSize
+                || e.csize > fileSize - dataOff) throw new IOException("压缩数据越界");
 
         if (e.method == 0) {
+            if (e.size != e.csize) throw new IOException("stored size/csize mismatch");
             // stored: 直接复制
             long done = 0;
             while (done < e.size) {
-                int want = (int) Math.min(1 << 16, e.size - done);
+                int want = (int) Math.min(4 * 1024 * 1024, e.size - done);
                 byte[] chunk = read(dataOff + done, want);
                 out.write(chunk);
                 done += want;
@@ -216,7 +218,7 @@ final class ZipArchive {
                 long done = 0;
                 long pos = dataOff;
                 while (done < e.size) {
-                    int want = (int) Math.min(1 << 16, e.csize - (pos - dataOff));
+                    int want = (int) Math.min(4 * 1024 * 1024, e.csize - (pos - dataOff));
                     if (want <= 0) break;
                     byte[] comp = read(pos, want);
                     inf.setInput(comp);

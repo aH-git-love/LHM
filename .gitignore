@@ -91,3 +91,7 @@ __pycache__/
 /app/build/
 /local.properties
 /.gradle/
+
+# Local release snapshots and extracted runtime caches.
+# Published release artifacts are tracked explicitly.
+/最终版*/

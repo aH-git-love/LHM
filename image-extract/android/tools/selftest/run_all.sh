@@ -52,7 +52,11 @@ mapfile -t SRC < <(cd "$ROOT" && find app/src/main/java/com/fj/imgextract -name 
         ! -name 'ItemPicker.java' -printf '%p\n')
 "$JAVA_BIN/javac" -encoding UTF-8 -nowarn -d "$CLASSES" \
     "${SRC[@]/#/$ROOT/}" \
-    "$ROOT/tools/selftest/SelfTest.java" "$ROOT/tools/selftest/CoreTest.java"
+    "$ROOT/tools/selftest/SelfTest.java" "$ROOT/tools/selftest/CoreTest.java" \
+    "$ROOT/tools/selftest/OtaHeaderTest.java" \
+    "$ROOT/tools/selftest/RemoteReadTest.java" \
+    "$ROOT/tools/selftest/OtaSpeedTest.java" \
+    "$ROOT/tools/selftest/OtaParallelTest.java"
 
 cd "$REPO"
 echo
@@ -64,4 +68,16 @@ echo "==================== CoreTest (LP/TAR/Sparse/ZIP/压缩/Range) ===========
 "$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$CLASSES" com.fj.imgextract.CoreTest
 
 echo
+echo "==================== OTA header bounds ===================="
+"$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$CLASSES" com.fj.imgextract.OtaHeaderTest
+
+echo "==================== Remote read progress/cancellation ===================="
+"$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$CLASSES" com.fj.imgextract.RemoteReadTest
+
+echo "==================== OTA extraction speed/correctness ===================="
+"$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$CLASSES" com.fj.imgextract.OtaSpeedTest
+
+echo "==================== OTA parallel partition isolation ===================="
+"$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$CLASSES" com.fj.imgextract.OtaParallelTest
+
 echo "全部回归通过"

@@ -293,6 +293,7 @@ public class TarGz {
     private InputStream stream() throws IOException {
         final long total = img.size();
         final int BLOCK = 4 * 1024 * 1024;
+        final long[] consumed = {0};
         final InputStream raw = new java.io.BufferedInputStream(new InputStream() {
             private long pos = 0;              // 已从块里交出去的绝对偏移
             private byte[] block = new byte[0];
@@ -331,6 +332,7 @@ public class TarGz {
                 System.arraycopy(block, blockOff, b, off, n);
                 blockOff += n;
                 pos += n;
+                consumed[0] = pos;
                 return n;
             }
 
@@ -339,7 +341,26 @@ public class TarGz {
                 super.close();
             }
         }, 1 << 16);
-        return gzip ? new GZIPInputStream(raw, 1 << 16) : raw;
+        if (!gzip) return raw;
+        InputStream decoded = new GZIPInputStream(raw, 1 << 16);
+        return new java.io.FilterInputStream(decoded) {
+            private long nextCheck = System.nanoTime();
+            private void checkProgress() throws IOException {
+                long now = System.nanoTime();
+                if (progress != null && now - nextCheck >= 0) {
+                    nextCheck = now + 10_000_000L;
+                    progress.at(consumed[0], total);
+                }
+            }
+            @Override public int read(byte[] b, int off, int len) throws IOException {
+                checkProgress();
+                return in.read(b, off, len);
+            }
+            @Override public int read() throws IOException {
+                checkProgress();
+                return in.read();
+            }
+        };
     }
 
     /**
@@ -349,11 +370,10 @@ public class TarGz {
      */
     public void extract(Entry e, OutputStream out) throws IOException {
         if (e.dir || e.size <= 0) return;
-        byte[] buf = new byte[1 << 16];
         if (!gzip) {
             long done = 0;
             while (done < e.size) {
-                int want = (int) Math.min(buf.length, e.size - done);
+                int want = (int) Math.min(4 << 20, e.size - done);
                 byte[] chunk = img.read(e.dataOff + done, want);
                 if (chunk.length == 0) throw new IOException("提取中断: 少读 " + (e.size - done) + " 字节");
                 out.write(chunk, 0, chunk.length);
@@ -362,6 +382,7 @@ public class TarGz {
             out.flush();
             return;
         }
+        byte[] buf = new byte[1 << 16];
         InputStream in = stream();
         try {
             long remain = e.dataOff;

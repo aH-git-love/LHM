@@ -72,7 +72,8 @@ op2 = proto_field(1, 0, 8) + proto_field(2, 0, len(blob1)) + proto_field(3, 0, l
 op3 = proto_field(1, 0, 6) + proto_field(6, 2, extent(32, 32))  # ZERO
 part_update = proto_field(1, 2, b'system') + proto_field(7, 2, part_info) + proto_field(8, 2, op1) + proto_field(8, 2, op2) + proto_field(8, 2, op3)
 manifest = proto_field(3, 0, block) + proto_field(5, 0, 12) + proto_field(13, 2, part_update)
-payload = b'CrAU' + struct.pack('<Q', 2) + struct.pack('<Q', len(manifest)) + struct.pack('<I', 0) + manifest
+# update_engine payload header uses network byte order, unlike protobuf varints.
+payload = b'CrAU' + struct.pack('>QQI', 2, len(manifest), 0) + manifest
 payload += blob1 + blob2
 wfile('ota_payload.bin', payload)
 wfile('ota_expect_system.bin', p1 + p2_raw + b'\x00' * (32*block))

@@ -12,7 +12,7 @@ import java.util.List;
  * 桌面端共享内核: 把一个镜像源 (直链或本地文件) 展开成可提取条目清单。
  * Android 端和桌面端走同一套 LpMetadata / OtaPayload / TarGz / ZipArchive / SparseImage。
  */
-public class DesktopCore {
+public class DesktopCore implements AutoCloseable {
 
     /** 一条可提取条目。 */
     public static class Entry {
@@ -22,6 +22,9 @@ public class DesktopCore {
         public final boolean dir;
         public final String note;      // fs 类型 / ops 数 / extent 说明
         private final Writer writer;
+        // Populated only for gzip tar entries; the extraction engine replays each archive once.
+        TarGz batchArchive;
+        TarGz.Entry batchEntry;
         public int index = -1;
 
         public interface Writer {
@@ -37,10 +40,48 @@ public class DesktopCore {
             this.writer = w;
         }
 
+        static java.nio.file.Path createStage(File target) throws IOException {
+            java.nio.file.Path parent = target.getAbsoluteFile().toPath().getParent();
+            java.nio.file.Files.createDirectories(parent);
+            return java.nio.file.Files.createTempFile(parent, ".imgextract-", ".part");
+        }
+
+        void writeStage(java.nio.file.Path temporary) throws Exception {
+            writer.writeTo(temporary.toFile());
+            validateStage(temporary);
+        }
+
+        void validateStage(java.nio.file.Path temporary) throws IOException {
+            long actual = java.nio.file.Files.size(temporary);
+            if (size >= 0 && actual != size)
+                throw new IOException("提取长度不符: 期望 " + size + "，实际 " + actual);
+        }
+
+        static void commitStage(java.nio.file.Path temporary, File target, boolean replace) throws IOException {
+            if (!replace && java.nio.file.Files.exists(target.toPath()))
+                throw new IOException("目标文件已存在: " + target.getName());
+            try {
+                if (replace) java.nio.file.Files.move(temporary, target.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                else java.nio.file.Files.move(temporary, target.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                if (replace) java.nio.file.Files.move(temporary, target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                else java.nio.file.Files.move(temporary, target.toPath());
+            }
+        }
+
         public void extractTo(File out) throws Exception {
-            File parent = out.getParentFile();
-            if (parent != null) parent.mkdirs();
-            writer.writeTo(out);
+            File target = out.getAbsoluteFile();
+            java.nio.file.Path temporary = createStage(target);
+            try {
+                writeStage(temporary);
+                commitStage(temporary, target, true);
+            } finally {
+                java.nio.file.Files.deleteIfExists(temporary);
+            }
         }
 
         /**
@@ -106,7 +147,7 @@ public class DesktopCore {
     /** 当前内容视图 (sparse 解包后; 供 LP 分区切片用)。 */
     public RangeClient.Disk viewDisk;
     public String kind = "";
-    public RangeClient.Disk source;
+    public volatile RangeClient.Disk source;
     public String sourceLabel = "";
     private volatile Log log;
     private final File tmpDir;
@@ -117,6 +158,66 @@ public class DesktopCore {
 
     /** 提取阶段换成另一个 Log，让进度回到提取 worker 而不是已结束的解析 worker。 */
     public void setLog(Log l) { if (l != null) this.log = l; }
+
+    private volatile boolean gzipStream;
+    private volatile SessionCacheDisk cacheDisk;
+    private long lastNetworkReport;
+
+    /** 清理当前内核持有的唯一 gzip 缓存目录；重复调用安全。 */
+    public synchronized void closeCache() {
+        SessionCacheDisk cache = cacheDisk;
+        cacheDisk = null;
+        if (cache != null) cache.close();
+    }
+
+    /** Release local source handles after the owning worker has finished. */
+    @Override public synchronized void close() {
+        closeCache();
+        RangeClient.Disk previous = source;
+        source = null;
+        if (previous instanceof RangeClient.FileDisk) {
+            try { ((RangeClient.FileDisk) previous).close(); }
+            catch (IOException ignored) { }
+        }
+    }
+
+    /** Signal the transport as well as the sequential parser. */
+    public void cancel() {
+        aborted = true;
+        if (source instanceof RangeClient.RemoteDisk)
+            ((RangeClient.RemoteDisk) source).cancel();
+    }
+
+    /** Called only after the previous worker has fully stopped. */
+    public void prepareExtraction() {
+        if (source instanceof RangeClient.RemoteDisk)
+            ((RangeClient.RemoteDisk) source).resetCancellation();
+        aborted = false;
+        lastNetworkReport = 0;
+    }
+
+    private void observeNetwork(RangeClient.Disk disk) {
+        if (!(disk instanceof RangeClient.RemoteDisk)) return;
+        ((RangeClient.RemoteDisk) disk).setReadObserver((offset, received, requested) -> {
+            if (aborted) throw new IOException("已取消");
+            long now = System.nanoTime();
+            if (received != requested && now - lastNetworkReport < 200_000_000L) return;
+            lastNetworkReport = now;
+            int pct;
+            String note;
+            if (gzipStream && disk.size() > 0) {
+                long done = Math.min(disk.size(), offset + received);
+                pct = (int) (5 + 90.0 * done / disk.size());
+                note = (phaseLabel.isEmpty() ? "扫描 tgz" : phaseLabel) + " "
+                        + RangeClient.humanSize(done) + "/" + RangeClient.humanSize(disk.size());
+            } else {
+                pct = requested > 0 ? (int) (100.0 * received / requested) : 0;
+                note = "网络读取（本次请求） " + RangeClient.humanSize(received)
+                        + "/" + RangeClient.humanSize(requested);
+            }
+            log.progress(Math.min(99, pct), note);
+        });
+    }
 
     public DesktopCore(Log log, File tmpDir) {
         this.log = log;
@@ -134,8 +235,12 @@ public class DesktopCore {
 
     // ============ 展开 ============
     public void load(RangeClient.Disk d, String label) throws Exception {
+        if (source != d) close();
+        else closeCache();
         source = d;
+        observeNetwork(d);
         sourceLabel = label;
+        gzipStream = false;
         entries.clear();
         log.progress(3, "连接");
         log.log("镜像: " + label + "  " + RangeClient.humanSize(d.size()));
@@ -235,18 +340,54 @@ public class DesktopCore {
         log.log("识别: 未识别的容器 (前 6 字节 " + hex(h) + ")");
     }
 
+    private void checkExtractionCancelled() throws IOException {
+        if (aborted || Thread.currentThread().isInterrupted())
+            throw new java.io.InterruptedIOException("已取消");
+    }
+
+    private OutputStream extractionOutput(File file) throws IOException {
+        OutputStream buffered = new java.io.BufferedOutputStream(new FileOutputStream(file), 1 << 16);
+        return new java.io.FilterOutputStream(buffered) {
+            @Override public void write(int b) throws IOException {
+                checkExtractionCancelled();
+                out.write(b);
+            }
+            @Override public void write(byte[] b, int offset, int length) throws IOException {
+                checkExtractionCancelled();
+                out.write(b, offset, length);
+            }
+        };
+    }
+
     private void expandPayload(RangeClient.Disk d, String prefix, boolean showLog) throws Exception {
-        OtaPayload p = new OtaPayload(d);
+        final long[] last = {0};
+        OtaPayload p = new OtaPayload(d, (done, total) -> {
+            checkExtractionCancelled();
+            long now = System.nanoTime();
+            if (done < total && now - last[0] < 200_000_000L) return;
+            last[0] = now;
+            int pct = total > 0 ? (int) Math.min(100, 100.0 * done / total) : 0;
+            log.progress(pct, (phaseLabel.isEmpty() ? "提取 OTA" : phaseLabel)
+                    + " " + RangeClient.humanSize(done) + "/" + RangeClient.humanSize(total));
+        });
         if (showLog) log.log("  block_size=" + p.blockSize + ", 分区 " + p.partitions.size()
                 + ", blobs " + RangeClient.humanSize(d.size() - p.blobsStart));
         for (OtaPayload.Partition pt : p.partitions) {
             final String n = pt.name;
             entries.add(new Entry(prefix + n + ".img", "payload", pt.size, false,
                     pt.ops.size() + " ops", out -> {
-                try (OutputStream os = new FileOutputStream(out)) {
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                try (OutputStream os = new java.security.DigestOutputStream(extractionOutput(out), digest)) {
                     p.extractPartition(n, os);
                 }
+                checkExtractionCancelled();
+                if (pt.newHash != null && pt.newHash.length > 0) {
+                    if (pt.newHash.length != 32 || !java.security.MessageDigest.isEqual(pt.newHash, digest.digest()))
+                        throw new IOException("OTA 分区 SHA-256 校验失败: " + n);
+                    log.log("SHA-256 校验通过: " + n);
+                }
             }));
+
         }
     }
 
@@ -258,7 +399,7 @@ public class DesktopCore {
             String note = dp.fsType;
             if (!dp.isLinear()) note += (note.isEmpty() ? "" : " ") + dp.extentStart.length + " extent";
             entries.add(new Entry(prefix + dp.name + ".img", "super", dp.size, dp.size == 0, note, out -> {
-                try (OutputStream os = new FileOutputStream(out)) {
+                try (OutputStream os = extractionOutput(out)) {
                     if (d0.isLinear()) {
                         long done = 0;
                         while (done < d0.size) {
@@ -288,7 +429,7 @@ public class DesktopCore {
             if (lower.endsWith("payload.bin")) note = "内嵌 payload";
             else if (lower.endsWith("super.img")) note = "内嵌 super";
             entries.add(new Entry(prefix + ze.name, "zip", ze.size, isDir, note, out -> {
-                try (OutputStream os = new FileOutputStream(out)) {
+                try (OutputStream os = extractionOutput(out)) {
                     zz.extract(idx, os);
                 }
             }));
@@ -314,6 +455,7 @@ public class DesktopCore {
     private void expandTar(RangeClient.Disk container, String prefix, boolean showLog) throws Exception {
         byte[] m = container.read(0, 2);
         boolean gz = m.length >= 2 && (m[0] & 0xFF) == 0x1F && (m[1] & 0xFF) == 0x8B;
+        gzipStream = gz;
         if (showLog && gz) log.log("  gzip 顺序流: 边扫边列条目, 不用等全量扫完 (进度见进度条)");
         // 扫描进度：gzip 顺序流最耗时，按已消费压缩字节报 5%..95%
         TarGz.Progress pg = (done, total) -> {
@@ -327,6 +469,7 @@ public class DesktopCore {
         };
         // 边扫边推：条目一出现就能在表格里看到、能直接选
         final TarGz[] holder = new TarGz[1];
+        final List<Entry> gzipEntries = new ArrayList<>();
         TarGz.Sink sink = te -> {
             final TarGz.Entry t0 = te;
             String lower = te.name.toLowerCase();
@@ -334,13 +477,30 @@ public class DesktopCore {
             if (lower.endsWith("payload.bin")) note = "内嵌 payload";
             else if (lower.endsWith("super.img")) note = "内嵌 super";
             Entry en = new Entry(prefix + te.name, "tar", te.size, te.dir, note, out -> {
-                holder[0].extractToFile(t0, out);
+                try (OutputStream os = extractionOutput(out)) {
+                    holder[0].extract(t0, os);
+                }
             });
+            if (gz) {
+                en.batchEntry = t0;
+                gzipEntries.add(en);
+            }
             entries.add(en);
             if (showLog) log.onEntry(en);
         };
-        TarGz tar = new TarGz(container, gz, pg, sink);
+        RangeClient.Disk tarDisk = container;
+        if (gz && container == source && container instanceof RangeClient.RemoteDisk) {
+            synchronized (this) {
+                if (cacheDisk == null) {
+                    cacheDisk = new SessionCacheDisk(container, tmpDir, () -> aborted,
+                            SessionCacheDisk.configuredLimit());
+                }
+                tarDisk = cacheDisk;
+            }
+        }
+        TarGz tar = new TarGz(tarDisk, gz, pg, sink);
         holder[0] = tar;
+        for (Entry en : gzipEntries) en.batchArchive = tar;
         if (showLog) log.log("  tar 条目 " + tar.entries().size() + (gz ? " (gzip 顺序流)" : ""));
         // 未压缩 tar 才能用切片零落盘展开内嵌镜像
         if (!gz) {
@@ -370,7 +530,7 @@ public class DesktopCore {
             if (fe.emptystream) continue;
             final int idx = i;          // extractFile 按 getFiles() 下标取
             entries.add(new Entry(prefix + fe.name, "7z", fe.size, false, "", out -> {
-                try (OutputStream os = new FileOutputStream(out)) {
+                try (OutputStream os = extractionOutput(out)) {
                     sz.extractFile(idx, os);
                 }
             }));

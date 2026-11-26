@@ -18,9 +18,15 @@ public class DesktopCli {
         print("  ImgExtract <源>                          仅列出全部条目");
         print("  ImgExtract <源> --get <名字或正则> ...   提取匹配的条目");
         print("  ImgExtract <源> --all                    提取全部条目");
+        print("  ImgExtract <源> --all --threads 4        CPU 并行提取（0 自动，1 顺序）");
         print("  ImgExtract <源> --get X --out <目录>     指定输出目录 (默认 ./out)");
         print("  ImgExtract <源> --filter <关键字>        列表只显示匹配项");
         print("  ImgExtract gui                           打开图形界面");
+        print("  ImgExtract <源> --package-info           线刷包/售后包目录特征诊断");
+        print("  ImgExtract --lsdir <目录> --package-info  已解包线刷目录诊断");
+        print("  ImgExtract --download <URL> --out <文件> 内置多连接下载/继续");
+        print("    --connections 4 --limit-kib 0 --sha256 HASH（可选）");
+        print("    --referer URL --cookie VALUE（可选；下载模式 --out 为文件）");
         print("");
         print("  <源> 可以是 https 直链, 也可以是本地 .img/.zip/.tgz/.tar/.bin");
         print("  条目名支持子串匹配; 正则写成 --get '<pattern>' --regex");
@@ -44,11 +50,13 @@ public class DesktopCli {
 
     public static int run(String[] args) {
         if (args.length == 0) { usage(); return 0; }
+        if ("--download".equals(args[0])) return DownloadCli.run(args);
         List<String> names = new ArrayList<>();
-        boolean all = false, regex = false, showUnits = false;
+        boolean all = false, regex = false, showUnits = false, packageInfo = false;
         String out = "out", filter = null, unitSel = null, lsPath = null, catPath = null;
         String lsDir = null, searchKw = null;
         boolean copyDir = false;
+        int extractionThreads = 0;
         int treeDepth = -1;
         String treePath = "/";
         String src = null;
@@ -72,6 +80,16 @@ public class DesktopCli {
                 case "--filter": case "-f":
                     if (++i < args.length) filter = args[i];
                     break;
+                case "--threads":
+                    try {
+                        if (++i >= args.length) throw new IllegalArgumentException();
+                        extractionThreads = Integer.parseInt(args[i]);
+                        if (extractionThreads < 0 || extractionThreads > 16) throw new IllegalArgumentException();
+                    } catch (IllegalArgumentException ex) {
+                        print("--threads 需要 0–16 的整数，0 为自动"); return 2;
+                    }
+                    break;
+                case "--package-info": packageInfo = true; break;
                 case "--units": showUnits = true; break;
                 case "--unit": case "-u":
                     if (++i < args.length) unitSel = args[i];
@@ -107,17 +125,32 @@ public class DesktopCli {
         }
         // 本地目录模式：不碰镜像解析, 也不需要 src
         if (lsDir != null) {
+            if (packageInfo) {
+                print(FlashPackageAdvisor.analyze(LocalScan.scan(new File(lsDir), "", 0), lsDir));
+                return 0;
+            }
             return localDirMode(new java.io.File(lsDir), filter, out, copyDir);
         }
         if (src == null) { usage(); return 2; }
 
-        DesktopCore core = new DesktopCore(DesktopCli::print, Locations.tmpDir());
+        DesktopCore core = new DesktopCore(new DesktopCore.Log() {
+            private long lastProgress;
+            @Override public void log(String s) { print(s); }
+            @Override public void progress(int pct, String note) {
+                long now = System.nanoTime();
+                if (now - lastProgress >= 1_000_000_000L) {
+                    lastProgress = now;
+                    print("进度 " + pct + "% " + note);
+                }
+            }
+        }, Locations.tmpDir());
         try {
             long t0 = System.currentTimeMillis();
             RangeClient.Disk disk = DesktopCore.open(src);
             core.load(disk, src);
             long ms = System.currentTimeMillis() - t0;
             print("条目数: " + core.entries.size() + "  (解析 " + ms + " ms)");
+            if (packageInfo) print(FlashPackageAdvisor.analyze(core.entries, src));
             if (searchKw != null) {
                 return searchMode(core, unitSel, searchKw, out);
             }
@@ -167,31 +200,27 @@ public class DesktopCli {
 
             File dir = new File(out);
             dir.mkdirs();
-            int ok = 0, bad = 0;
             long t1 = System.currentTimeMillis();
-            for (int i = 0; i < todo.size(); i++) {
-                DesktopCore.Entry e = todo.get(i);
-                File f = new File(dir, uniqueName(dir, e.baseName(), i));
-                try {
-                    long ts = System.currentTimeMillis();
-                    e.extractTo(f);
-                    long cost = System.currentTimeMillis() - ts;
-                    boolean lenOk = e.size <= 0 || f.length() == e.size;
-                    print(String.format("[%d/%d] %s  %s  %d ms%s", i + 1, todo.size(), f.getName(),
-                            RangeClient.humanSize(f.length()), cost,
-                            lenOk ? "" : "  ✗ 期望 " + e.size + " 字节"));
-                    if (lenOk) ok++; else bad++;
-                } catch (Exception ex) {
-                    bad++;
-                    print("[" + (i + 1) + "/" + todo.size() + "] " + e.name + " 失败: " + ex.getMessage());
-                }
-            }
-            print("完成: " + ok + " 成功, " + bad + " 失败, 用时 "
+            core.prepareExtraction();
+            core.phaseLabel = "批量提取";
+            print("CPU 可用逻辑核 " + Runtime.getRuntime().availableProcessors()
+                    + "，解包并发上限 " + (extractionThreads == 0 ? ExtractionEngine.defaultThreads() : extractionThreads));
+            ExtractionEngine.Result result = ExtractionEngine.extract(core, todo, dir, false,
+                    extractionThreads, () -> Thread.currentThread().isInterrupted(),
+                    (entry, output, error, millis, completed, count) -> {
+                        if (error == null) print(String.format("[%d/%d] %s  %s  %d ms", completed, count,
+                                output.getName(), RangeClient.humanSize(output.length()), millis));
+                        else print("[" + completed + "/" + count + "] " + entry.name + " 失败: " + error.getMessage());
+                    });
+            print("完成: " + result.succeeded + " 成功, " + result.failed + " 失败, 用时 "
                     + (System.currentTimeMillis() - t1) + " ms -> " + dir.getAbsolutePath());
-            return bad == 0 ? 0 : 1;
+            return result.cancelled || result.failed != 0 ? 1 : 0;
         } catch (Exception e) {
             print("错误: " + e.getMessage());
+            if (packageInfo) print(FlashPackageAdvisor.analyze(core.entries, src));
             return 1;
+        } finally {
+            core.close();
         }
     }
 

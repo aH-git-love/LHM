@@ -207,7 +207,7 @@ mkdir -p build/pkg && cp dist/ImgExtract.jar build/pkg/
 
 | 平台 | 文件 | 用法 |
 |---|---|---|
-| Windows x64 | `ImgExtract-win64.exe` | **双击**，首次解压到 `%LOCALAPPDATA%\ImgExtract\app_<hash>`，之后秒开 |
+| Windows x64 | `ImgExtract-win64.exe` | **双击**，首次解压到 exe 同目录的 `.ImgExtract_app_<hash>`，之后秒开 |
 | Windows x64 | `ImgExtract-win64-setup.exe` | 想进开始菜单就双击这个；`/quiet` 静默装 |
 | Linux x64 | `ImgExtract-linux-x64.run` | `chmod +x` 后双击或 `./ImgExtract-linux-x64.run` |
 | Linux aarch64 | `ImgExtract-linux-aarch64.run` | 同上，ARM 服务器 / 树莓派 |
@@ -220,7 +220,7 @@ mkdir -p build/pkg && cp dist/ImgExtract.jar build/pkg/
 ### Windows
 
 双击 `ImgExtract-win64.exe`，第一次会解压（约 108 个文件）到
-`%LOCALAPPDATA%\ImgExtract\app_<hash>`，之后每次双击直接起 GUI。
+`<exe-dir>\.ImgExtract_app_<hash>`，之后每次双击直接起 GUI。
 不装、不要管理员、不写注册表。
 
 命令行也走这个 exe：
@@ -298,10 +298,43 @@ ls -l ImgExtract                 -> -rwxr-xr-x
 
 ---
 
+## 内置下载与线刷包诊断（v1.14）
+
+顶部“下载”提供 HTTP(S) 多连接下载，默认 4 连接、最多 8 连接；支持 4 MiB 分块检查点、暂停/续传、限速、可选 SHA-256 以及完成后解析。它是本项目的内置引擎，未打包 NDM 本体。原来的远程按需提取仍可直接使用。
+
+```bash
+java -jar ImgExtract.jar --download "https://example.test/firmware.zip" --out "E:/Downloads/firmware.zip" --connections 4
+java -jar ImgExtract.jar "E:/Downloads/firmware.zip" --package-info
+java -jar ImgExtract.jar --lsdir "E:/Firmware/unpacked" --package-info
+```
+
+下载模式 `--out` 为文件；提取模式仍为目录。下载参数还有 `--limit-kib`（0 表示不限）、`--sha256`、`--cookie`、`--referer`。正式目标需使用新文件名；续传使用同名 `.part` 与 `.part.meta`。仅完成的 4 MiB 分块可复用；无来源校验信息且未给出 SHA 时重新读取。服务器不支持 Range 则单流下载，分段中异常返回 200 或错误范围则停止。
+
+顶部“包诊断”按完整条目清单识别线刷包特征。已有 `.img` 可直接提取，单个 `super.img` 可导出后再打开拆逻辑分区；此过程不要求售后包。分卷 `super.img_sparsechunk.N` 本版仅诊断，未自动重组；OFP/OPS/PAC/OZIP 等专有包需先经对应格式工具解包。诊断不会生成缺失分区、签名或售后授权，也不执行包中脚本或操作设备。
+
+## CPU 多核与批量解包（v1.15）
+
+解包原本就由 CPU 执行。v1.15 为独立 ZIP 条目、OTA 分区及 super/LP 逻辑分区增加有界并行调度。界面筛选栏的“CPU 并发”支持自动、1、2、4、8；自动按逻辑核数和最大堆内存预算限幅、预留一个逻辑核，默认最多4个任务。命令行 `--threads 0` 为自动，`--threads 1..16` 为用户上限；按当前运行内存预算继续限幅。远程 Range 并发最多4；本地目录与固实7z保持顺序提取。小文件/IO瓶颈或单线程压缩流不保证增加线程就更快。
+
+同一 TGZ 选多个文件时复用一条 gzip 顺序流单遍分流，即使 `--threads 1` 也生效；未选的大前缀仍需解码，新增10ms取消心跳。取消会等待真实worker退出、清理未完成暂存，保留已提交结果。
+
+```bash
+java -jar ImgExtract.jar firmware.zip --all --threads 4 --out extracted
+java -jar ImgExtract.jar firmware.tgz --get boot --get vbmeta --threads 0 --out extracted
+```
+
+同样 ZIP/TGZ 夹具交替次序三轮，中位提取墙钟时间：ZIP 342→242 ms，TGZ 395→310 ms；全部输出 SHA-256 匹配。TGZ 三个后段目标的 gzip 重放 3→1 次，压缩输入读取 24,984,957→8,328,319 字节。该数据是本机夹具测量，不代表所有包和硬件的固定倍率。
+
 ## 版本对照
 
 | 版本 | 新增 |
 |---|---|
+| v1.15 | CPU/内存限幅的条目并行提取（ZIP/OTA/LP/super/普通TAR）、TGZ多选单遍解压、取消与worker退出回归、CLI --threads |
+| v1.14 | 内置 HTTP(S) 多连接下载/分块续传、限速、SHA-256、来源身份与同目标锁；下载后解析；新增线刷包离线诊断和 CLI；本地源在结束或切换时释放文件句柄 |
+| v1.13 | OTA/payload 连续操作按需合并至最多 4 MiB；XZ/BZ 流式输出与提取进度/取消；严格 extent 和长度检查；桌面校验 payload 分区 SHA-256，镜像写入临时文件并通过检查后提交 |
+| v1.12 | 普通 TAR 提取按 4 MiB Range 读取，降低网络往返；远程 gzip 扫描得到的压缩块可在会话内复用，减少重复提取的下载量；缓存有容量限制并在任务切换或退出时清理 |
+| v1.11 | 远程读取分块上报进度；取消传递至网络请求并等待工作线程真实退出；保留 Cookie/Referer；严格校验 Content-Range；扫描完成后再提取，防止未完成条目与扫描线程竞争 |
+| v1.10 | 修正 OTA CrAU 头大端解析与边界检查；修复 XZ/LZMA2 原始块切换后上下文丢失，已用官方 OTA 提取 boot.img 并校验官方 SHA-256；新增 OTA 头 22 项及混合块回归测试 |
 | v1.9 | 大 tgz 直链能提取（修 64KB 碎请求）、进度条实时显示（已下载/总量百分比）、条目边扫边出、解析/提取取消真正生效、输出目录默认落到 exe 同目录（不写 C 盘）、403 等错误改为人话（签名过期/被截断/防盗链） |
 | v1.8 | 独立「镜像解析」自动识别页、音视频分离（yt-dlp + ffmpeg 转 mp3）、毛玻璃 UI、背景图上传、字体自选 |
 | v1.7 | 本地目录提取、镜像内搜索、debug 日志开关、`--dir` / `--search` 启动参数 |
