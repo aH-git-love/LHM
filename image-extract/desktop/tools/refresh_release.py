@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Refresh only the Linux .run and macOS .zip in desktop/dist.
+"""Refresh only the Linux .run packages in desktop/dist.
 
 Default: regenerate packages with the current dist/ImgExtract.jar.
---verify: compare all four embedded JARs with that JAR without writing files.
+--verify: compare embedded JARs with that JAR without writing files.
+
+macOS 包已从本仓库移除，此处只处理 Linux .run。
 """
 
 import argparse
@@ -11,10 +13,8 @@ import gzip
 import hashlib
 import io
 import os
-import plistlib
 from pathlib import Path, PurePosixPath
 import shutil
-import stat
 import sys
 import tarfile
 import tempfile
@@ -24,15 +24,10 @@ import zipfile
 DESKTOP = Path(__file__).resolve().parents[1]
 JAR = 'ImgExtract.jar'
 LINUX_JAR = 'lib/' + JAR
-MAC_JAR = 'ImgExtract.app/Contents/Resources/lib/' + JAR
-MAC_PLIST = 'ImgExtract.app/Contents/Info.plist'
-VERSION = (DESKTOP / 'VERSION').read_text(encoding='utf-8').strip()
 RUN_MARKER = b'__PAYLOAD_BELOW__\n'
 MAX_HEADER = 64 * 1024
 CHUNK = 1024 * 1024
-PACKAGES = tuple('ImgExtract-' + platform + '-' + arch + extension
-                 for platform, extension in (('linux', '.run'), ('macos', '.zip'))
-                 for arch in ('x64', 'aarch64'))
+PACKAGES = tuple('ImgExtract-linux-' + arch + '.run' for arch in ('x64', 'aarch64'))
 
 
 class ReleaseError(Exception):
@@ -106,36 +101,6 @@ def copy_run(source_path, output_path, jar):
                 raise ReleaseError('embedded Linux JAR missing')
 
 
-def zip_regular(entry):
-    mode = stat.S_IFMT(entry.external_attr >> 16)
-    return not entry.is_dir() and mode in (0, stat.S_IFREG)
-
-
-def copy_zip(source_path, output_path, jar):
-    with zipfile.ZipFile(source_path) as src, zipfile.ZipFile(output_path, 'w') as dst:
-        dst.comment = src.comment
-        found = False
-        for member in src.infolist():
-            entry = copy.copy(member)
-            if is_jar(member.filename):
-                check_member(found, member.filename, MAC_JAR, zip_regular(member))
-                found = True
-                dst.writestr(entry, jar)
-            elif member.filename == MAC_PLIST:
-                metadata = plistlib.loads(src.read(member))
-                metadata['CFBundleVersion'] = VERSION
-                metadata['CFBundleShortVersionString'] = VERSION
-                dst.writestr(entry, plistlib.dumps(metadata, sort_keys=False))
-            else:
-                # Read through the member object so entry order and duplicate non-JAR names survive.
-                with src.open(member) as reader, dst.open(entry, 'w') as writer:
-                    shutil.copyfileobj(reader, writer, CHUNK)
-                # zipfile assigns default permissions when external_attr is zero.
-                entry.external_attr = member.external_attr
-        if not found:
-            raise ReleaseError('embedded macOS JAR missing')
-
-
 def run_jar_hash(path):
     found = None
     with path.open('rb') as source:
@@ -150,22 +115,8 @@ def run_jar_hash(path):
     return found
 
 
-def zip_jar_hash(path):
-    found = None
-    with zipfile.ZipFile(path) as archive:
-        metadata = plistlib.loads(archive.read(MAC_PLIST))
-        if any(metadata.get(key) != VERSION for key in ('CFBundleVersion', 'CFBundleShortVersionString')):
-            raise ReleaseError('macOS bundle version mismatch')
-        for member in archive.infolist():
-            if is_jar(member.filename):
-                check_member(found is not None, member.filename, MAC_JAR, zip_regular(member))
-                with archive.open(member) as reader:
-                    found = stream_sha256(reader)
-    return found
-
-
 def validate(path, expected):
-    digest = run_jar_hash(path) if path.suffix == '.run' else zip_jar_hash(path)
+    digest = run_jar_hash(path)
     print(f'{path.name}: {digest or "missing"}  {"OK" if digest == expected else "MISMATCH"}')
     return digest == expected
 
@@ -176,13 +127,12 @@ def refresh(dist, packages, jar_path, jar, expected):
         for source in packages:
             target = Path(temp) / source.name
             try:
-                repack = copy_run if source.suffix == '.run' else copy_zip
-                repack(source, target, jar)
+                copy_run(source, target, jar)
                 shutil.copymode(source, target)
                 if not validate(target, expected):
                     raise ReleaseError('staged JAR mismatch')
             except (ReleaseError, OSError, ValueError, EOFError, tarfile.TarError,
-                    zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError) as exc:
+                    RuntimeError) as exc:
                 raise ReleaseError(f'{source.name}: {type(exc).__name__}') from None
             staged.append((target, source))
         with jar_path.open('rb') as reader:
@@ -217,7 +167,7 @@ def main():
                 try:
                     matches += validate(path, expected)
                 except (ReleaseError, OSError, ValueError, EOFError, tarfile.TarError,
-                        zipfile.BadZipFile, RuntimeError) as exc:
+                        RuntimeError) as exc:
                     print(f'{path.name}: INVALID ({type(exc).__name__})', file=sys.stderr)
             print(f'{matches}/{len(packages)} package JARs match')
             return int(matches != len(packages))

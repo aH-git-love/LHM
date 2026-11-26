@@ -1,18 +1,16 @@
-"""把 Linux/macOS 的单文件成品拼出来。
+"""把 Linux 单文件成品拼出来。
 
 Linux  -> ImgExtract-linux-<arch>.run     单文件，双击/chmod +x 后跑
-macOS  -> ImgExtract-macos-<arch>.dmg     不行（没 mac 工具），
-         改出 ImgExtract-macos-<arch>.zip 内含 .app，拖进应用程序即可
 
 Linux .run 结构: [shell 启动器][tar.gz 载荷]
-macOS .zip 结构: ImgExtract.app/Contents/{Info.plist, MacOS/ImgExtract, Resources/{lib,jre}}
+
+说明: 本仓库不再产出 macOS 包。
 """
 import io
 import os
 from pathlib import Path
 import sys
 import tarfile
-import zipfile
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -69,42 +67,6 @@ exit 1
 __PAYLOAD_BELOW__
 '''
 
-MAC_LAUNCHER = '''#!/bin/sh
-# ImgExtract.app 启动器
-HERE="$(cd "$(dirname "$0")/.." && pwd)"
-RES="$HERE/Resources"
-if [ -x "$RES/jre/Contents/Home/bin/java" ]; then
-    JAVA="$RES/jre/Contents/Home/bin/java"
-elif [ -x "$RES/jre/bin/java" ]; then
-    JAVA="$RES/jre/bin/java"
-elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
-    JAVA="$JAVA_HOME/bin/java"
-else
-    JAVA=java
-fi
-exec "$JAVA" -Dfile.encoding=UTF-8 -jar "$RES/lib/ImgExtract.jar" "$@"
-'''
-
-INFO_PLIST = '''<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key><string>ImgExtract</string>
-    <key>CFBundleDisplayName</key><string>ImgExtract</string>
-    <key>CFBundleIdentifier</key><string>com.fj.imgextract</string>
-    <key>CFBundleVersion</key><string>{version}</string>
-    <key>CFBundleShortVersionString</key><string>{version}</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleExecutable</key><string>ImgExtract</string>
-    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>LSMinimumSystemVersion</key><string>11.0</string>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
-    <key>NSHumanReadableCopyright</key><string>fj</string>
-</dict>
-</plist>
-'''
-
 
 def tar_bytes(stage):
     buf = io.BytesIO()
@@ -151,74 +113,17 @@ def build_linux_run(arch, stage):
           % (name, os.path.getsize(out) / 1048576, len(head), len(payload)))
 
 
-def build_mac_app(arch, stage):
-    name = 'ImgExtract-macos-%s.zip' % arch
-    out = os.path.join(DIST, name)
-    app = 'ImgExtract.app'
-    res = app + '/Contents/Resources'
-    seen = set()
-    entries = []
-
-    def add(arc, data, mode, isdir=False):
-        if arc in seen:
-            return
-        seen.add(arc)
-        entries.append((arc, data, mode, isdir))
-
-    add(app + '/Contents', None, 0o755, True)
-    add(app + '/Contents/MacOS', None, 0o755, True)
-    add(res, None, 0o755, True)
-    add(res + '/lib', None, 0o755, True)
-    add(res + '/jre', None, 0o755, True)
-    add(app + '/Contents/Info.plist', INFO_PLIST.format(version=VERSION).encode('utf-8'), 0o644)
-    add(app + '/Contents/MacOS/ImgExtract', MAC_LAUNCHER.encode('utf-8'), 0o755)
-
-    for root, dirs, files in os.walk(stage):
-        dirs.sort()
-        rel_root = os.path.relpath(root, stage)
-        for d in dirs:
-            rel = d if rel_root == '.' else os.path.join(rel_root, d)
-            add(res + '/' + rel.replace(os.sep, '/'), None, 0o755, True)
-        for f in sorted(files):
-            rel = f if rel_root == '.' else os.path.join(rel_root, f)
-            full = os.path.join(root, f)
-            with open(full, 'rb') as fh:
-                data = fh.read()
-            mode = 0o755 if (f in ('java', 'jexec', 'keytool') or '.so' in f
-                             or '.dylib' in f or rel.endswith('.so')) else 0o644
-            add(res + '/' + rel.replace(os.sep, '/'), data, mode)
-
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for arc, data, mode, isdir in entries:
-            if isdir:
-                zi = zipfile.ZipInfo(arc + '/')
-                zi.external_attr = ((mode | 0o40000) << 16) | 0x10
-                z.writestr(zi, b'')
-            else:
-                zi = zipfile.ZipInfo(arc)
-                zi.external_attr = (mode | 0o100000) << 16
-                zi.compress_type = zipfile.ZIP_DEFLATED
-                z.writestr(zi, data)
-    print('  %-34s %6.1f MB  (%d 项)'
-          % (name, os.path.getsize(out) / 1048576, len(entries)))
-
-
 def main():
     os.makedirs(DIST, exist_ok=True)
     jobs = [
         ('linux', 'x64', os.path.join(WORK, 'linux-x64')),
         ('linux', 'aarch64', os.path.join(WORK, 'linux-aarch64')),
-        ('macos', 'x64', os.path.join(WORK, 'macos-x64')),
-        ('macos', 'aarch64', os.path.join(WORK, 'macos-aarch64')),
     ]
     for kind, arch, stage in jobs:
         if not os.path.isdir(stage):
             print('  跳过 %s-%s' % (kind, arch))
             continue
-        if kind == 'linux':
-            build_linux_run(arch, stage)
-        else:
-            build_mac_app(arch, stage)
+        build_linux_run(arch, stage)
 
 
 if __name__ == '__main__':

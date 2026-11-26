@@ -80,7 +80,7 @@ gradle assembleDebug --offline
 
 ### 桌面端
 
-全平台免安装包，自带运行时，不用装 Java：
+Windows / Linux 免安装包，自带运行时，不用装 Java：
 
 每个平台**一个文件**，下载即用：
 
@@ -89,34 +89,28 @@ gradle assembleDebug --offline
 | Windows x64 | `ImgExtract-win64.exe` | **双击**。首次解压到 `%LOCALAPPDATA%\ImgExtract`，之后再双击秒开 |
 | Linux x64 | `ImgExtract-linux-x64.run` | `chmod +x` 后双击，或 `./ImgExtract-linux-x64.run` |
 | Linux aarch64 | `ImgExtract-linux-aarch64.run` | 同上，ARM 服务器 / 树莓派 |
-| macOS Intel | `ImgExtract-macos-x64.zip` | 解压得到 `ImgExtract.app`，拖进「应用程序」，双击 |
-| macOS Apple Silicon | `ImgExtract-macos-aarch64.zip` | 同上 |
 
 全部自带 JRE 17，**不用装 Java**。
 
 ```bash
-# Linux / macOS
+# Linux
 chmod +x ImgExtract-linux-x64.run
 ./ImgExtract-linux-x64.run super.img --units
 ./ImgExtract-linux-x64.run              # 不带参数 = 图形界面
 ```
 
-macOS 如果提示「无法验证开发者」：
-
-```bash
-xattr -dr com.apple.quarantine ImgExtract.app
-```
+macOS 包已不再提供。
 
 想装进开始菜单的人用 `ImgExtract-win64-setup.exe`（双击走向导，或
 `ImgExtract-win64-setup.exe /quiet` 静默装）。
 
-自己打包五个平台：
+自己打包 Windows / Linux 两平台：
 
 ```bash
 cd image-extract/desktop
 export JAVA_HOME=<JDK 17>
 bash build.sh          # 出 dist/ImgExtract.jar
-bash package_all.sh    # 出五个平台的免安装包
+bash package_all.sh    # 出免安装包
 ```
 
 Windows 那两个单文件产物单独两步（顺序不能换）：

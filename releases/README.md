@@ -23,11 +23,11 @@
 | Windows x64 | `ImgExtract-win64.exe`（双击即用） |
 | Windows x64（便携 zip） | `ImgExtract-win64-portable.zip` |
 | Linux x64 / aarch64 | `ImgExtract-linux-x64.run` / `ImgExtract-linux-aarch64.run` |
-| macOS Intel / Apple Silicon | `ImgExtract-macos-x64.zip` / `ImgExtract-macos-aarch64.zip` |
 | 任意平台（需 Java 17） | `ImgExtract.jar` |
-| 全平台合集 | `ImgExtract-v1.15-all-platforms.zip` |
+| Windows + Linux 合集 | `ImgExtract-v1.15-all-platforms.zip` |
 
 全部自带 JRE 17，不用另外装 Java。下载后可用 [SHA256SUMS.txt](01-v1.15.1/SHA256SUMS.txt) 校验。
+macOS 包已不再提供。
 
 ## 从源码构建
 
@@ -35,7 +35,7 @@
 cd image-extract/desktop
 export JAVA_HOME=<JDK 17>
 bash build.sh          # 出 dist/ImgExtract.jar
-bash package_all.sh    # 出各平台免安装包到 dist/
+bash package_all.sh    # 出 Windows / Linux 免安装包到 dist/
 ```
 
 桌面回归：

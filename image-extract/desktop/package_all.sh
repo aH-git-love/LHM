@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# 桌面端跨平台构建: 一套 jar, 四个平台的免安装包
+# 桌面端跨平台构建: 一套 jar, Windows / Linux 两平台的免安装包
 #
 # 产物 (image-extract/desktop/dist/):
 #   ImgExtract.jar                              通用, 有 JRE 17+ 就能跑
 #   ImgExtract-linux-x64.tar.gz                 Linux 免安装
 #   ImgExtract-linux-aarch64.tar.gz             ARM64 Linux
-#   ImgExtract-macos-x64.tar.gz                 macOS Intel
-#   ImgExtract-macos-aarch64.tar.gz             macOS Apple Silicon
 #   ImgExtract-windows-x64.zip                  Windows 免安装
 #
 # 用法: bash package_all.sh
@@ -14,6 +12,8 @@
 # JRE 策略: 优先复用本地 JDK 自带 runtime (Windows/Linux 当前架构),
 #          其它架构从 Adoptium 拉官方 JRE 17, 失败则该平台只出 tar 内嵌 jar,
 #          并生成 run.sh / run.cmd 由用户自带 java 跑。
+#
+# 说明: 本仓库不再产出 macOS 包。
 
 set -euo pipefail
 
@@ -66,15 +66,6 @@ if not defined JAVA (
   exit /b 1
 )
 "%JAVA%" -Dfile.encoding=UTF-8 -jar "%HERE%lib\ImgExtract.jar" %*'
-
-RUN_MAC='#!/usr/bin/env bash
-HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -x "$HERE/jre/Contents/Home/bin/java" ]; then JAVA="$HERE/jre/Contents/Home/bin/java"
-elif [ -x "$HERE/jre/bin/java" ]; then JAVA="$HERE/jre/bin/java"
-elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"
-elif command -v java >/dev/null 2>&1; then JAVA=java
-else echo "需要 Java 17+: https://adoptium.net" >&2; exit 1; fi
-exec "$JAVA" -Dfile.encoding=UTF-8 -jar "$HERE/lib/ImgExtract.jar" "$@"'
 
 cat > README.txt <<'EOF'
 ImgExtract 直链镜像分区/文件提取工具
@@ -178,26 +169,6 @@ fetch_jre linux aarch64 "$LA/jre" "bin/java" \
     || echo "    aarch64 JRE 拉取失败, 只发 jar + 启动脚本"
 python3 "$ROOT/mkdist_tar.py" "$LA" "$DIST/$APP-linux-aarch64.tar.gz" \
     && echo "    -> $DIST/$APP-linux-aarch64.tar.gz ($(du -h "$DIST/$APP-linux-aarch64.tar.gz" | cut -f1))"
-
-# ============ macOS x64 ============
-echo "== 5. macOS x64 =="
-MX="$WORK/macos-x64"; rm -rf "$MX"; mkdir -p "$MX"
-cp -r lib "$MX/lib"; printf '%s' "$RUN_MAC" > "$MX/ImgExtract"; chmod +x "$MX/ImgExtract"
-cp README.txt "$MX/"
-fetch_jre mac x64 "$MX/jre" "Contents/Home/bin/java" \
-    || echo "    macOS Intel JRE 拉取失败, 只发 jar + 启动脚本"
-python3 "$ROOT/mkdist_tar.py" "$MX" "$DIST/$APP-macos-x64.tar.gz" \
-    && echo "    -> $DIST/$APP-macos-x64.tar.gz ($(du -h "$DIST/$APP-macos-x64.tar.gz" | cut -f1))"
-
-# ============ macOS aarch64 ============
-echo "== 6. macOS aarch64 =="
-MA="$WORK/macos-aarch64"; rm -rf "$MA"; mkdir -p "$MA"
-cp -r lib "$MA/lib"; printf '%s' "$RUN_MAC" > "$MA/ImgExtract"; chmod +x "$MA/ImgExtract"
-cp README.txt "$MA/"
-fetch_jre mac aarch64 "$MA/jre" "Contents/Home/bin/java" \
-    || echo "    macOS Apple JRE 拉取失败, 只发 jar + 启动脚本"
-python3 "$ROOT/mkdist_tar.py" "$MA" "$DIST/$APP-macos-aarch64.tar.gz" \
-    && echo "    -> $DIST/$APP-macos-aarch64.tar.gz ($(du -h "$DIST/$APP-macos-aarch64.tar.gz" | cut -f1))"
 
 echo ""
 echo "== 全部产物 =="
