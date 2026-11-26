@@ -2,7 +2,7 @@ ImgExtract v1.13 — OTA/payload 与 ZIP 提速
 =========================================
 
 Windows直接运行ImgExtract-win64.exe，或解压portable.zip运行ImgExtract.cmd。
-Linux和macOS按x64/aarch64选择；独立JAR需要Java17以上。
+Linux按x64/aarch64选择；独立JAR需要Java17以上。
 本轮全部源码、测试、中间文件和交付位于E盘。
 
 OTA/payload改进
@@ -18,8 +18,8 @@ OTA/payload改进
 - ZIP stored/deflate网络读取从64KiB提升至4MiB；deflate输出缓冲保持64KiB。
 - 检查ZIP压缩区间及stored size/csize；ZIP没有新增内置CRC校验。性能测试对结果另行比较SHA256/CRC。
 - 保留v1.12普通TAR 4MiB请求和gzip会话缓存；本轮对super/sparse/文件系统进行原有回归，没有改其算法或宣称提速。
-- Windows/Linux/macOS共用此次优化的Java核心，四个Linux/macOS包已刷新并校验内嵌JAR一致。
-- 本轮仅Windows有实际运行测试；没有Linux/macOS原生耗时结果，Android APK未重建。
+- Windows/Linux共用此次优化的Java核心，Linux包已刷新并校验内嵌JAR一致。
+- 本轮仅Windows有实际运行测试；没有Linux原生耗时结果，Android APK未重建。
 
 同样本性能证据（本机HTTP模拟固定延迟，公网表现依赖网络与服务器）
 OTA真实CrAU v2/protobuf合成样本：96个4KiB连续操作，每请求15ms。

@@ -7,8 +7,6 @@ ImgExtract-win64.exe            Windows 首选，双击即用，自带 Java
 ImgExtract-win64-portable.zip   Windows 便携版，自行解压后运行 ImgExtract.cmd
 ImgExtract-linux-x64.run        Linux x64，自带 Java
 ImgExtract-linux-aarch64.run    Linux ARM64，自带 Java
-ImgExtract-macos-x64.zip        macOS Intel
-ImgExtract-macos-aarch64.zip    macOS Apple Silicon
 ImgExtract.jar                  通用版，需要 Java 17+
 
 本次修复
@@ -37,7 +35,7 @@ ImgExtract-win64.exe <镜像或URL> --get system/build.prop --out E:\镜像输�
 与官方构建 API 公布值一致。
 官方 gzip tar：Turris Omnia medkit-min 202611062024（44,353,954 字节）；
 本地 CLI 扫描 5,689 项并提取 ./etc/turris-version，6 字节，与 GNU tar 结果逐字节一致。
-Linux x64/ARM64 和 macOS Intel/ARM64 包内 JAR SHA-256 均与本目录 ImgExtract.jar 一致；
+Linux x64/ARM64 包内 JAR SHA-256 均与本目录 ImgExtract.jar 一致；
 Windows portable ZIP 与 EXE 的内嵌 JAR 也均匹配；两者都实测运行：EXE 从在线 OTA 提取 8 KB vbmeta 成功，便携版从 ZIP 提取测试文件成功。
 
 备注：远程 gzip URL 端到端测试在 58 秒超时内仍处于顺序扫描，本次未将其标记为通过。

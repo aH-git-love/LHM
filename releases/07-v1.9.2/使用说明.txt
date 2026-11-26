@@ -1,4 +1,4 @@
-ImgExtract v1.9 · 最终版
+ImgExtract v1.9.2
 ========================================
 
 目录里的东西
@@ -7,8 +7,6 @@ ImgExtract-win64.exe            ← Windows 首选。双击就用，自带 Java�
 ImgExtract-win64-portable.zip   ← Windows 免安装 zip（想自己指定解压位置用这个）
 ImgExtract-linux-x64.run        ← Linux x64，chmod +x 后直接执行，自带 Java
 ImgExtract-linux-aarch64.run    ← Linux ARM64（电视盒子/开发板/服务器）
-ImgExtract-macos-x64.zip        ← macOS Intel
-ImgExtract-macos-aarch64.zip    ← macOS Apple Silicon（M 系列）
 ImgExtract.jar                  ← 通用 jar，需要 Java 17+
 
 全部不写 C 盘

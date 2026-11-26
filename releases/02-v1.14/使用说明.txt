@@ -2,7 +2,7 @@ ImgExtract v1.14 — 内置多连接下载与线刷包诊断
 =============================================
 
 Windows运行 ImgExtract-win64.exe；portable.zip解压后运行ImgExtract.cmd。
-Linux/macOS按x64/aarch64选择；独立JAR需要Java17以上。
+Linux按x64/aarch64选择；独立JAR需要Java17以上。
 
 内置下载（不是打包NDM本体）
 顶部“下载”打开独立任务窗口。填HTTP(S)直链和目标文件后开始。
@@ -52,5 +52,5 @@ GUI和CLI都要求新的正式目标名，避免覆盖已有下载文件；失�
 下载窗口已实际打开渲染检查，截图随包提供。
 真实HTTPS下载AOSP公开文档23313B，与独立参考响应及SHA-256一致。
 原有OTA头、payload、ZIP、TAR、文件系统、网络取消等回归与桌面集成测试均通过。
-六个平台包内嵌JAR校验一致；Linux/macOS本轮未原生启动测试。Android APK未重建，GitHub未推送。
+四个平台包内嵌JAR校验一致；Linux本轮未原生启动测试。Android APK未重建，GitHub未推送。
 本轮任务构建、测试与交付文件位于E盘。

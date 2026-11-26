@@ -2,7 +2,7 @@ ImgExtract v1.12 提速版
 ======================
 
 Windows运行 ImgExtract-win64.exe，或解压 ImgExtract-win64-portable.zip 后运行 ImgExtract.cmd。
-Linux/macOS按x64或aarch64选择。独立JAR需要Java17以上。
+Linux按x64或aarch64选择。独立JAR需要Java17以上。
 
 改进
 1. 普通TAR大条目由64KiB改为4MiB Range请求，减少网络往返。
@@ -30,7 +30,7 @@ SelfTest 8/8，CoreTest 48/48，OTA头22/22，网络10组通过。
 CacheSpeedTest所有检查通过：magic小请求、缓存命中、容量透传、取消命中、写失败回退。
 RemoteProgressTest 2/2：慢速TGZ首个请求未结束时16次进度，取消1ms、真实线程退出2ms（本机值）。
 最终Windows EXE从LineageOS官方镜像站提取vbmeta，官方SHA256校验一致。
-六个平台包内嵌JAR已与最终构建校验一致。
-Linux/macOS本轮未原生启动GUI；原始HEAD探测仍按15s连接/30s读取超时收尾。
+四个平台包内嵌JAR已与最终构建校验一致。
+Linux本轮未原生启动GUI；原始HEAD探测仍按15s连接/30s读取超时收尾。
 本轮源码、缓存、测试、构建及交付均位于E盘。GitHub未推送，Android APK未重建。
 详见附带原始测试日志与SHA256SUMS.txt。
