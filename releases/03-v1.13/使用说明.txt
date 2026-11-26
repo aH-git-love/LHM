@@ -1,0 +1,46 @@
+ImgExtract v1.13 — OTA/payload 与 ZIP 提速
+=========================================
+
+Windows直接运行ImgExtract-win64.exe，或解压portable.zip运行ImgExtract.cmd。
+Linux和macOS按x64/aarch64选择；独立JAR需要Java17以上。
+本轮全部源码、测试、中间文件和交付位于E盘。
+
+OTA/payload改进
+- 同一选中分区内连续blob按需合并，单次最多4MiB。不跨未选中分区，不拉取无关间隙。
+- 原始REPLACE、REPLACE_XZ、REPLACE_BZ、ZERO/DISCARD支持输出进度和取消检查。
+- XZ/BZ直接流式写入目标extent，去掉OTA层完整解压结果副本；解码器自身仍可能分配块缓冲。
+- 有序目标extent的洞和尾部写零；非法偏移/溢出/长度短缺或超量/重叠乱序明确报错。
+- 依赖旧分区的delta操作仍未实现，会明确报错，不生成假成功镜像。
+- 桌面提取时如manifest包含new_partition_info.hash，校验输出SHA-256。
+- 桌面输出先写同目录唯一.part，长度和hash通过后提交正式文件。失败或取消删除临时输出，保留已有正式文件。
+
+其他容器与平台
+- ZIP stored/deflate网络读取从64KiB提升至4MiB；deflate输出缓冲保持64KiB。
+- 检查ZIP压缩区间及stored size/csize；ZIP没有新增内置CRC校验。性能测试对结果另行比较SHA256/CRC。
+- 保留v1.12普通TAR 4MiB请求和gzip会话缓存；本轮对super/sparse/文件系统进行原有回归，没有改其算法或宣称提速。
+- Windows/Linux/macOS共用此次优化的Java核心，四个Linux/macOS包已刷新并校验内嵌JAR一致。
+- 本轮仅Windows有实际运行测试；没有Linux/macOS原生耗时结果，Android APK未重建。
+
+同样本性能证据（本机HTTP模拟固定延迟，公网表现依赖网络与服务器）
+OTA真实CrAU v2/protobuf合成样本：96个4KiB连续操作，每请求15ms。
+  旧代码基线：96 GET / 393216B / 2788ms（旧基线记录在本说明，原始输出未保存）。
+  本轮最终回归：1 GET / 393216B / 52ms，内容逐字节一致。
+  稳定收益是请求96->1且不增加下载量，不承诺公网固定倍数。
+ZIP 8MiB随机数据、每请求15ms：
+  已交付v1.12 JAR：stored129GET2535ms，deflate130GET2511ms。
+  本轮最终集成：stored3GET271ms，deflate4GET193ms。
+  输出SHA256与CRC一致，测试日志附包。
+实际官方OTA：LineageOS alioth 20261118，boot大小201326592B。
+  开发JAR本轮一次提取8563ms，官方SHA256与内置manifest检查均通过。
+  最终EXE独立再次验证结果见官方OTA-最终EXE.txt；公网耗时不当作稳定基准。
+
+验证
+共享原回归SelfTest8/8、CoreTest48/48、OTA头22/22、网络10组通过。
+新增OTA速度/正确性5组：XZ/BZ长度、4MiB缓存、多窗口、分区隔离、raw大操作、边界、取消/中断/写异常。
+桌面CoreOutputTest：异常、短输出、正确hash、错误hash、取消、.part清理通过。
+RemoteProgressTest、TarReadSpeedTest、CacheSpeedTest、ContainerSpeedTest均通过。
+所有平台包内嵌JAR哈希一致；SHA256SUMS.txt用于校验交付。
+
+保留边界
+首次HEAD探测仍15秒连接/30秒读取超时。XZ内部单个LZMA2 chunk解码期间不能逐符号取消，前后会检查。
+gzip缓存减少重复下载，但多选逐个提取仍各自重放解压。GitHub未推送。

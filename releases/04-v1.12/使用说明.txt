@@ -1,0 +1,36 @@
+ImgExtract v1.12 提速版
+======================
+
+Windows运行 ImgExtract-win64.exe，或解压 ImgExtract-win64-portable.zip 后运行 ImgExtract.cmd。
+Linux/macOS按x64或aarch64选择。独立JAR需要Java17以上。
+
+改进
+1. 普通TAR大条目由64KiB改为4MiB Range请求，减少网络往返。
+2. 远程原始TGZ扫描时缓存成功读取的完整压缩块，重复提取复用缓存。
+   默认512MiB上限，达到上限后透传。只缓存当前会话，不缓存所有URL。
+   属性-Dimgextract.tgz.cacheMiB=0可关闭；其它非负整数指定MiB上限。
+3. 缓存位于应用临时目录的唯一tgz-session-*子目录。
+   切换来源、失败/取消扫描、命令行结束或正常退出清理自身缓存。
+   空间不足/写失败回退直接读取。突然断电或强制结束进程可能留下临时文件。
+4. 保留实时分块进度、底层网络取消、Range校验及OTA/LZMA修复。
+
+性能对比（同一台机器本地HttpServer模拟延迟，非公网保证）
+普通TAR：8MiB随机数据，每请求固定15ms延迟。
+  旧版：128 GET，提取4831ms。
+  新版：  2 GET，提取1138ms，约4.25倍；两边都读取8388608字节且SHA256一致。
+  另次短测362ms，说明耗时有波动；请求数减少64倍是稳定指标。
+TGZ：约1.5MiB随机数据，每请求延迟75ms，扫描后重复提取两次。
+  缓存关：5 GET，4720532网络字节，1135ms。
+  缓存开：3 GET，1573516网络字节，384ms。
+  下载量减少约66.7%，约2.96倍；提取SHA256一致。
+  首次下载仍受服务器带宽影响；gzip每次独立提取仍需重新解压，缓存减少的是重复下载。
+
+验证
+SelfTest 8/8，CoreTest 48/48，OTA头22/22，网络10组通过。
+CacheSpeedTest所有检查通过：magic小请求、缓存命中、容量透传、取消命中、写失败回退。
+RemoteProgressTest 2/2：慢速TGZ首个请求未结束时16次进度，取消1ms、真实线程退出2ms（本机值）。
+最终Windows EXE从LineageOS官方镜像站提取vbmeta，官方SHA256校验一致。
+六个平台包内嵌JAR已与最终构建校验一致。
+Linux/macOS本轮未原生启动GUI；原始HEAD探测仍按15s连接/30s读取超时收尾。
+本轮源码、缓存、测试、构建及交付均位于E盘。GitHub未推送，Android APK未重建。
+详见附带原始测试日志与SHA256SUMS.txt。

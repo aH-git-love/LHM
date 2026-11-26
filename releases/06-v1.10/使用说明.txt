@@ -1,0 +1,43 @@
+ImgExtract v1.10 · 已验证发布包
+========================================
+
+文件清单
+--------
+ImgExtract-win64.exe            Windows 首选，双击即用，自带 Java
+ImgExtract-win64-portable.zip   Windows 便携版，自行解压后运行 ImgExtract.cmd
+ImgExtract-linux-x64.run        Linux x64，自带 Java
+ImgExtract-linux-aarch64.run    Linux ARM64，自带 Java
+ImgExtract-macos-x64.zip        macOS Intel
+ImgExtract-macos-aarch64.zip    macOS Apple Silicon
+ImgExtract.jar                  通用版，需要 Java 17+
+
+本次修复
+--------
+- OTA payload CrAU 头按规范使用大端解析，增加版本与长度边界检查。
+- 修复 XZ/LZMA2 raw chunk 后切换压缩块时丢失上一字节上下文的问题。
+- 新增 22 项 OTA 头部边界测试及 raw→LZMA2 压缩切换回归测试。
+- 官方 LineageOS OTA 在线分区提取后，完整 boot.img 的 SHA-256 与官方公布值一致。
+
+路径与存储
+----------
+Windows 单文件版首次解压至 EXE 同目录的 .ImgExtract_app_<hash>。
+默认输出目录为程序所在目录下的 ImgExtract_out；偏好、缓存、工具和临时文件放在该位置下的 .ImgExtract。
+请把程序放在希望存储数据的盘符/目录中运行。
+
+常用命令
+--------
+ImgExtract-win64.exe <镜像或URL> --units
+ImgExtract-win64.exe <镜像或URL> --get system/build.prop --out E:\镜像输出
+
+测试记录
+--------
+最新回归：SelfTest 8/8、CoreTest 48/48、OTA Header Test 22/22。
+在线 OTA：LineageOS alioth 2026-11-18 nightly；提取 payload.bin/boot.img，
+输出 201,326,592 字节；SHA-256=f4e37cffaeddc1bc9c041f7bbdd01a4211ad8c364396ac2c85776498e1fc3910，
+与官方构建 API 公布值一致。
+官方 gzip tar：Turris Omnia medkit-min 202611062024（44,353,954 字节）；
+本地 CLI 扫描 5,689 项并提取 ./etc/turris-version，6 字节，与 GNU tar 结果逐字节一致。
+Linux x64/ARM64 和 macOS Intel/ARM64 包内 JAR SHA-256 均与本目录 ImgExtract.jar 一致；
+Windows portable ZIP 与 EXE 的内嵌 JAR 也均匹配；两者都实测运行：EXE 从在线 OTA 提取 8 KB vbmeta 成功，便携版从 ZIP 提取测试文件成功。
+
+备注：远程 gzip URL 端到端测试在 58 秒超时内仍处于顺序扫描，本次未将其标记为通过。

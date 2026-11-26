@@ -1,0 +1,33 @@
+ImgExtract v1.11
+===============
+
+Windows直接运行 ImgExtract-win64.exe；也可自行解压 ImgExtract-win64-portable.zip 后运行 ImgExtract.cmd。
+Linux两个.run分别对应x64与ARM64；macOS两个ZIP对应Intel与Apple Silicon。
+ImgExtract.jar 适用于已安装Java17以上的环境。
+
+本次更新
+1. 远程Range读取首尾及每次正数读取上报字节进度，单次body读取至多64KiB。
+   gzip扫描显示压缩源已接收字节/源总长度；其它容器显示“本次请求”的进度，避免误认为整个任务进度。
+2. 取消传递到底层网络连接，等待工作线程真正结束才恢复任务操作。
+3. 修复取消扫描后遗留条目、扫描与提取并发争用的问题。
+   条目仍会边扫描边显示；提取需等扫描完成。取消扫描后重新解析。
+4. 保留Cookie/Referer，严格校验206 Content-Range起止、总长度和Content-Length。
+5. 保留v1.10 OTA大端头与XZ/LZMA2上下文修复。
+
+存储
+把程序放到指定盘符运行。Windows EXE解包至同目录.ImgExtract_app_<hash>；
+偏好、缓存、下载工具和临时文件保存在应用数据目录.ImgExtract；默认输出目录ImgExtract_out。
+本轮构建、测试与交付文件均设在E盘。
+
+验证
+共享回归：SelfTest 8/8，CoreTest 48/48，OTA Header Test 22/22。
+新增网络回归10组全部通过，包括慢header、慢chunk、阻塞中断、取消不重试、鉴权头、无数据30秒后超时重试。
+桌面慢速TGZ集成测试2/2通过：约2MiB样本首个预取未完成时15次递增进度；两个文件提取逐字节一致。
+最终集成测试取消调用3ms，阻塞读取线程4ms退出（本机测试值，非所有网络的固定承诺）。
+旧传输路径兼容测试6组通过；Java8语法/字节码编译检查通过。
+Linux/macOS四包和Windows两包内嵌JAR均校验一致，SHA256SUMS.txt为交付文件校验清单。
+
+边界
+构造期HEAD探测时对象尚未返回，暂不能通过GUI直接关闭该探测；保留15秒连接/30秒读取超时。
+本机慢速TGZ已完成远程读取端到端测试；先前Turris外网整包远程提取仍未验证完成，不将其算作通过。
+Linux/macOS包已校验内嵌程序与元数据，本轮没有在对应操作系统上启动GUI。

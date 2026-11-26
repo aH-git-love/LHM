@@ -1,0 +1,56 @@
+ImgExtract v1.14 — 内置多连接下载与线刷包诊断
+=============================================
+
+Windows运行 ImgExtract-win64.exe；portable.zip解压后运行ImgExtract.cmd。
+Linux/macOS按x64/aarch64选择；独立JAR需要Java17以上。
+
+内置下载（不是打包NDM本体）
+顶部“下载”打开独立任务窗口。填HTTP(S)直链和目标文件后开始。
+默认4连接，最多8连接，4MiB分块；支持限速、暂停/继续、速度/进度、可选SHA-256。
+“完成后解析下载文件”会把完整文件交回原来的镜像解析流程。
+Cookie和Referer可选，不写入续传元数据；下载参数在暂停后调整。
+仅HTTP/HTTPS；未加入NDM浏览器扩展、FTP、任务队列或NDM本体。
+原有直链按需提取仍可用，不要求先下载整个固件。
+
+续传
+同一个URL与目标路径再次开始，复用已完成并持久化的分块。
+.part保存数据，.part.meta保存检查点，.part.lock保留为进程间锁文件。
+当前未完成的块可能重新下载；暂停按钮等待真正的下载线程退出后才恢复操作。
+来源的URL、大小、ETag/Last-Modified或期望SHA变化时重置检查点。
+无可靠来源校验信息且未提供SHA时，下次开始从头读取，避免混合不同版本文件。
+服务器忽略Range则退回单流；未知长度单流显示字节/速度，跨次不续传。
+分段请求若返回200、错误Content-Range或来源变更会停止，不将整包错误写入分块。
+只有完整文件且可选SHA校验通过才原子提交正式目标；不支持原子提交的文件系统会保留临时文件并报错。
+GUI和CLI都要求新的正式目标名，避免覆盖已有下载文件；失败/暂停的临时数据保留供继续。
+
+命令行
+  ImgExtract --download https://example.test/firmware.zip --out E:/Downloads/firmware.zip --connections 4
+  ImgExtract --download https://example.test/firmware.zip --out E:/Downloads/firmware.zip --limit-kib 2048 --sha256 <64位十六进制>
+  ImgExtract E:/Downloads/firmware.zip --package-info
+  ImgExtract --lsdir E:/Firmware/unpacked --package-info
+下载模式--out为文件，提取模式--out仍是目录。
+
+只有线刷包，没有售后包
+1. 目标只是提取镜像：直接解析现有线刷ZIP/TAR/TGZ/7z；导出images目录里的boot/init_boot/vendor_boot/vbmeta等现有.img即可。
+2. 单个super.img：先导出，再本地打开，按识别出的LP逻辑分区提取system/vendor/product等。
+3. payload.bin：使用OTA/payload提取路径；压缩内层不能零落盘展开时先导出内层再打开。
+4. super.img_sparsechunk.N：需齐全分卷并按sparse逻辑布局重组。本版只识别并提示，未实现自动重组，直接二进制拼接不等于正确raw镜像。
+5. scatter/rawprogram/patch/firehose：诊断会标出这些文件特征，可提取已有镜像；仅存在这些文件不证明目标机型/布局/加载器匹配。
+6. OFP/OPS/PAC/OZIP等：本版仅诊断格式候选，尚无专用解密/解包器；先用对应格式工具解包，再导入得到的目录。
+7. Samsung tar.md5：若实际内容可按TAR解析，可导出现有条目；本版不验证厂商尾部MD5，LZ4内层也不作为本次新增支持。
+线刷包与“售后包”不是改扩展名就可互转。离线提取已有镜像不依赖售后包；EDL/BROM等救砖流程仍取决于机型布局、对应加载器、签名/鉴权及厂商工具。
+本版不补造缺失分区、签名或售后授权，不运行包里的bat/sh脚本、不写入真实设备。
+顶部“包诊断”依据完整条目清单和来源标签给出已有镜像、层级与下一步路径；仅文件名特征不等于确认机型/可刷性。
+
+验证结果
+下载引擎14项本机HTTP集成测试通过：
+  24MiB单连接4612ms，四连接2127ms，实际并发4；内容一致。此为本机测试，公网速度受服务端/路由/带宽限制。
+  取消后续传仅传16777217B（原文件25165824B），跳过已完成的8MiB分块。
+  ETag改变、错误Range、未知总量、SHA错误保留旧目标、锁、限速/哈希阶段取消、线程清理均覆盖；响应体另实现30秒空闲超时，本轮未单独等待30秒复测。
+线刷诊断94项通过，真实ZIP下载->包诊断->boot导出端到端通过；模拟脚本未执行，输出逐字节一致。
+已修复本地包句柄在任务结束/切换时未释放导致文件被占用的问题。
+下载窗口已实际打开渲染检查，截图随包提供。
+真实HTTPS下载AOSP公开文档23313B，与独立参考响应及SHA-256一致。
+原有OTA头、payload、ZIP、TAR、文件系统、网络取消等回归与桌面集成测试均通过。
+六个平台包内嵌JAR校验一致；Linux/macOS本轮未原生启动测试。Android APK未重建，GitHub未推送。
+本轮任务构建、测试与交付文件位于E盘。
