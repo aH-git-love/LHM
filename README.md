@@ -221,6 +221,19 @@ bash tools/selftest/run_all.sh
 - [image-extract/desktop/README.md](image-extract/desktop/README.md) —— 桌面端完整参数表、实测速度、功能对照
 - [image-extract/python-prototype/README.md](image-extract/python-prototype/README.md) —— 原型脚本说明
 
+### 版本与发布
+
+发布编号从 **v1.01** 起、按时间倒序：`v1.01` 永远是当前版本，编号越大版本越早。
+每个编号在仓库 `releases/` 里有一份说明文档目录，安装包放在同名 GitHub Release 里。
+
+| 编号 | v1.01 | v1.02 | v1.03 | v1.04 | v1.05 | v1.06 | v1.07 | v1.08 | v1.09 | v1.10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 版本 | v1.15.1 | v1.14 | v1.13 | v1.12 | v1.11 | v1.10 | v1.9.2 | v1.8 | v1.7 | v1.6 |
+| 说明 | [目录](releases/v1.01) | [目录](releases/v1.02) | [目录](releases/v1.03) | [目录](releases/v1.04) | [目录](releases/v1.05) | [目录](releases/v1.06) | [目录](releases/v1.07) | [目录](releases/v1.08) | [目录](releases/v1.09) | [目录](releases/v1.10) |
+| 安装包 | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.01) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.02) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.03) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.04) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.05) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.06) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.07) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.08) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.09) | [Release](https://github.com/aH-git-love/LHM/releases/tag/v1.10) |
+
+完整索引见 [releases/README.md](releases/README.md)。macOS 包已不再提供。
+
 License: MIT，见 [image-extract/android/LICENSE](image-extract/android/LICENSE)。
 
 ---

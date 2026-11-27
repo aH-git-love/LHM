@@ -15,9 +15,9 @@
 | v1.05 | v1.11 | 2026-11-20 | [使用说明](v1.05/使用说明.txt) · [SHA256SUMS](v1.05/SHA256SUMS.txt) | — |
 | v1.06 | v1.10 | 2026-11-20 | [使用说明](v1.06/使用说明.txt) | — |
 | v1.07 | v1.9.2 | 2026-10-28 | [使用说明](v1.07/使用说明.txt) | [Release v1.07](https://github.com/aH-git-love/LHM/releases/tag/v1.07) |
-| v1.08 | v1.8 | 2026-10-26 | — | [Release v1.08](https://github.com/aH-git-love/LHM/releases/tag/v1.08) |
-| v1.09 | v1.7 | 2026-10-23 | — | [Release v1.09](https://github.com/aH-git-love/LHM/releases/tag/v1.09) |
-| v1.10 | v1.6 | 2026-10-23 | — | [Release v1.10](https://github.com/aH-git-love/LHM/releases/tag/v1.10) |
+| v1.08 | v1.8 | 2026-10-26 | [版本说明](v1.08/版本说明.md) | [Release v1.08](https://github.com/aH-git-love/LHM/releases/tag/v1.08) |
+| v1.09 | v1.7 | 2026-10-23 | [版本说明](v1.09/版本说明.md) | [Release v1.09](https://github.com/aH-git-love/LHM/releases/tag/v1.09) |
+| v1.10 | v1.6 | 2026-10-23 | [版本说明](v1.10/版本说明.md) | [Release v1.10](https://github.com/aH-git-love/LHM/releases/tag/v1.10) |
 
 ## 下载当前版本
 
