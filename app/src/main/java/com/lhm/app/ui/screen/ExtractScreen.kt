@@ -64,7 +64,7 @@ import com.lhm.app.ui.component.IconTile
 import com.lhm.app.ui.component.MuDivider
 import com.lhm.app.ui.component.MuLingCard
 import com.lhm.app.ui.component.MuLingTextField
-import com.lhm.app.ui.component.PageTitle
+import com.lhm.app.ui.component.PageHeader
 import com.lhm.app.ui.component.PrimaryButton
 import com.lhm.app.ui.component.SecondaryButton
 import com.lhm.app.ui.component.SectionHeader
@@ -307,6 +307,7 @@ class ExtractState(private val context: Context) {
 }
 
 private val filterLabels = listOf("全部", "boot", ".img", "payload", "super")
+private val filterLabels = listOf("全部", "boot", ".img", "payload", "super")
 
 @Composable
 fun ExtractScreen(
@@ -331,10 +332,6 @@ fun ExtractScreen(
         state.parse(scope)
     }
 
-    val pick = {
-        pickFile.launch(arrayOf("*/*"))
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -342,16 +339,14 @@ fun ExtractScreen(
             end = 16.dp,
             top = topPadding + 8.dp,
             bottom = bottomPadding
-        ),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+        )
     ) {
         item {
-            PageTitle(
+            PageHeader(
                 title = "镜像提取",
-                subtitle = "直链 / 本地镜像 · 分区与文件提取"
-            ) {
-                IconTile(icon = Icons.TwoTone.Storage, size = 46.dp)
-            }
+                subtitle = "直链 / 本地镜像 · 分区与文件提取",
+                icon = Icons.TwoTone.Storage
+            )
         }
 
         item { SectionHeader(title = "来源") }
@@ -383,7 +378,7 @@ fun ExtractScreen(
                             modifier = Modifier.weight(1f),
                             icon = Icons.TwoTone.FolderOpen,
                             enabled = !state.busy,
-                            onClick = pick
+                            onClick = { pickFile.launch(arrayOf("*/*")) }
                         )
                     }
                     if (state.busy) {
@@ -400,7 +395,54 @@ fun ExtractScreen(
 
         if (state.statusVisible) {
             item { Spacer(modifier = Modifier.height(12.dp)) }
-            item { StatusCard(state) }
+            item {
+                MuLingCard {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (state.busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = state.progressLabel.ifEmpty { state.status },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.kind.isNotBlank() && !state.busy) {
+                                StatusPill(text = state.kind)
+                            }
+                        }
+                        if (state.busy) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            if (state.indeterminate) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(50))
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    progress = { state.progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (state.units.isNotEmpty()) {
@@ -532,56 +574,6 @@ fun ExtractScreen(
 }
 
 @Composable
-private fun StatusCard(state: ExtractState) {
-    MuLingCard {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(
-                    text = state.progressLabel.ifEmpty { state.status },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.kind.isNotBlank() && !state.busy) {
-                    StatusPill(text = state.kind)
-                }
-            }
-            if (state.busy) {
-                Spacer(modifier = Modifier.height(10.dp))
-                if (state.indeterminate) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(50))
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        progress = { state.progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun EntryRow(
     entry: DesktopCore.Entry,
     checked: Boolean,
@@ -592,13 +584,13 @@ private fun EntryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(scheme.surfaceContainer.copy(alpha = LocalCardAlpha.current))
             .border(
                 1.dp,
                 if (checked) scheme.primary.copy(alpha = 0.45f)
                 else scheme.outlineVariant.copy(alpha = 0.35f),
-                RoundedCornerShape(18.dp)
+                RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onToggle)
             .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),

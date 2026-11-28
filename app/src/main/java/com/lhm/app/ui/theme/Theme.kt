@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * LHM 主题：从 MuLing-Tool 移植的 Material 3 + HyperOS 风格。
+ * MuLing 主题：Material 3 + HyperOS 风格。
  *
  * - 浅色 / 深色 / 跟随系统
  * - Android 12+ 可选动态取色
@@ -35,7 +35,8 @@ enum class SeedColor(val id: String, val label: String, val color: Color) {
     Orange("orange", "暖橙", Color(0xFFC0602A));
 
     companion object {
-        fun fromId(id: String?): SeedColor = entries.firstOrNull { it.id == id } ?: Blue
+        fun fromId(id: String?): SeedColor =
+            entries.firstOrNull { it.id == id } ?: Blue
     }
 }
 
@@ -122,7 +123,7 @@ private fun darkScheme(seed: Color) = darkColorScheme(
     scrim = Black
 )
 
-private val LhmTypography = Typography(
+private val MuLingTypography = Typography(
     displaySmall = TextStyle(
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
@@ -175,7 +176,7 @@ private val LhmTypography = Typography(
     )
 )
 
-private val LhmShapes = Shapes(
+private val MuLingShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
@@ -184,7 +185,7 @@ private val LhmShapes = Shapes(
 )
 
 @Composable
-fun LhmTheme(
+fun MuLingTheme(
     dark: Boolean,
     seed: SeedColor,
     dynamicColor: Boolean,
@@ -205,8 +206,8 @@ fun LhmTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = LhmTypography,
-            shapes = LhmShapes,
+            typography = MuLingTypography,
+            shapes = MuLingShapes,
             content = content
         )
     }

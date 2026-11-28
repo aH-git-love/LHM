@@ -12,14 +12,12 @@ import com.lhm.app.ui.theme.SeedColor
 
 /**
  * 全局 UI 状态：主题、外观、底栏玻璃开关。
- * 偏好保存在 SharedPreferences("lhm")。
+ * 直接沿用 MuLing-Tool 的 AppState，只去掉与音频/下载相关的偏好。
  */
-class LhmAppState(context: Context) {
-
-    private val appContext = context.applicationContext
+class AppState(context: Context) {
 
     val prefs: SharedPreferences =
-        appContext.getSharedPreferences("lhm", Context.MODE_PRIVATE)
+        context.getSharedPreferences("lhm", Context.MODE_PRIVATE)
 
     /** system / light / dark */
     var darkMode by mutableStateOf(prefs.getString(KEY_DARK_MODE, "system") ?: "system")
@@ -38,7 +36,7 @@ class LhmAppState(context: Context) {
     var background by mutableStateOf(prefs.getString(KEY_BACKGROUND, "").orEmpty())
         private set
 
-    /** 底栏半透明玻璃样式（关掉后是纯色，更省电） */
+    /** 底栏液态玻璃（关掉以后底栏是纯色，省 GPU） */
     var glassEnabled by mutableStateOf(prefs.getBoolean(KEY_GLASS, true))
         private set
 
@@ -47,6 +45,7 @@ class LhmAppState(context: Context) {
 
     var blurStrength by mutableIntStateOf(prefs.getInt(KEY_BLUR_STRENGTH, 45).coerceIn(0, 100))
         private set
+
 
     fun updateDarkMode(value: String) {
         darkMode = value
@@ -83,8 +82,6 @@ class LhmAppState(context: Context) {
         } else {
             prefs.edit().putString(KEY_BACKGROUND, v).apply()
         }
-        // 设了背景图之后，默认把卡片调成半透明，横竖都好看
-        if (v.isNotBlank()) updateCardAlpha(0.72f)
     }
 
     fun updateGlassEnabled(enabled: Boolean) {
@@ -103,18 +100,30 @@ class LhmAppState(context: Context) {
         prefs.edit().putInt(KEY_BLUR_STRENGTH, v).apply()
     }
 
+
     private companion object {
         const val KEY_DARK_MODE = "dark_mode"
         const val KEY_DYNAMIC = "use_dynamic_color"
         const val KEY_SEED = "theme_seed"
+        const val KEY_SEED_LEGACY = "theme_seed_color"
         const val KEY_CARD_OPACITY = "card_opacity"
         const val KEY_BACKGROUND = "custom_background"
         const val KEY_GLASS = "glass_enabled"
         const val KEY_BLUR = "enable_blur"
         const val KEY_BLUR_STRENGTH = "blur_strength"
 
-        fun readSeed(prefs: SharedPreferences): SeedColor =
-            SeedColor.fromId(prefs.getString(KEY_SEED, null))
+        fun readSeed(prefs: SharedPreferences): SeedColor {
+            prefs.getString(KEY_SEED, null)?.let { return SeedColor.fromId(it) }
+            // 旧版本按 ARGB 整数保存
+            val legacy = prefs.getInt(KEY_SEED_LEGACY, 0)
+            return when (legacy) {
+                0xFF6750A4.toInt() -> SeedColor.Purple
+                0xFF2E7D32.toInt() -> SeedColor.Green
+                0xFF8C4A60.toInt() -> SeedColor.Pink
+                0xFF8B4F24.toInt() -> SeedColor.Orange
+                else -> SeedColor.Blue
+            }
+        }
 
         fun readCardAlpha(prefs: SharedPreferences): Float {
             val hasBackground = !prefs.getString(KEY_BACKGROUND, "").isNullOrEmpty()
@@ -124,6 +133,6 @@ class LhmAppState(context: Context) {
     }
 }
 
-val LocalAppState = staticCompositionLocalOf<LhmAppState> {
-    error("LhmAppState 尚未提供")
+val LocalAppState = staticCompositionLocalOf<AppState> {
+    error("AppState 尚未提供")
 }

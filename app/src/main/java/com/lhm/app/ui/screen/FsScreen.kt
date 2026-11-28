@@ -61,6 +61,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.lhm.app.ui.component.MuLingCard
+import com.lhm.app.ui.component.StatusPill
 
 /**
  * 文件系统浏览（原 FsActivity 的 Compose 版本）。
@@ -377,99 +381,94 @@ fun FsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Spacer(modifier = Modifier.height(topPadding))
-        SubPageHeader(
-            title = state.title,
-            subtitle = state.path,
-            onBack = { if (!state.goUp(scope)) onBack() },
-            actions = {
-                if (state.exporting) {
-                    SecondaryButton(
-                        text = "取消",
-                        onClick = { state.cancelExport() }
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            SubPageHeader(
+                title = state.title,
+                subtitle = state.path,
+                onBack = { if (!state.goUp(scope)) onBack() }
+            )
+
+            MuLingCard {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = state.path,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.countLabel.isNotBlank()) {
+                            StatusPill(text = state.countLabel)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.exporting) {
+                            SecondaryButton(
+                                text = "取消导出",
+                                modifier = Modifier.weight(1f),
+                                enabled = !state.exporting,
+                                onClick = { state.cancelExport() }
+                            )
+                        } else {
+                            SecondaryButton(
+                                text = "导出本目录",
+                                icon = Icons.TwoTone.FileDownload,
+                                modifier = Modifier.weight(1f),
+                                onClick = { state.exportDir(scope) }
+                            )
+                        }
+                        SecondaryButton(
+                            text = "分享上次导出",
+                            icon = Icons.TwoTone.IosShare,
+                            modifier = Modifier.weight(1f),
+                            enabled = state.canShareLast,
+                            onClick = { state.shareLast() }
+                        )
+                    }
+                }
+            }
+
+            if (state.loading) {
+                Spacer(modifier = Modifier.height(10.dp))
+                if (state.indeterminate) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
                     )
                 } else {
-                    SecondaryButton(
-                        text = "导出",
-                        icon = Icons.TwoTone.FileDownload,
-                        onClick = { state.exportDir(scope) }
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                 }
             }
-        )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.path,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (state.countLabel.isNotBlank()) {
-                    Text(
-                        text = state.countLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            if (state.canShareLast) {
-                SecondaryButton(
-                    text = "分享上次导出",
-                    icon = Icons.TwoTone.IosShare,
-                    onClick = { state.shareLast() }
-                )
-            }
+            Text(
+                text = state.status,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
         }
-
-        if (state.loading) {
-            Spacer(modifier = Modifier.height(10.dp))
-            if (state.indeterminate) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(4.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                )
-            } else {
-                LinearProgressIndicator(
-                    progress = { state.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(4.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(50)),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                )
-            }
-        }
-
-        Text(
-            text = state.status,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                bottom = bottomPadding
-            )
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding)
         ) {
             if (state.items.isEmpty() && !state.loading) {
                 item {
@@ -497,12 +496,12 @@ private fun FsRow(entry: FsBrowser.FsEntry, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(scheme.surfaceContainer.copy(alpha = LocalCardAlpha.current))
             .border(
                 1.dp,
                 scheme.outlineVariant.copy(alpha = 0.3f),
-                androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+                RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -510,20 +509,20 @@ private fun FsRow(entry: FsBrowser.FsEntry, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(
-            imageVector = if (entry.dir) Icons.TwoTone.Folder else Icons.AutoMirrored.TwoTone.InsertDriveFile,
+            imageVector = if (entry.dir) Icons.TwoTone.Folder
+            else Icons.AutoMirrored.TwoTone.InsertDriveFile,
             contentDescription = null,
             tint = if (entry.dir) scheme.primary else scheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = entry.name,
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         Text(
             text = if (entry.dir) "" else RangeClient.humanSize(entry.size),
             style = MaterialTheme.typography.labelMedium,
