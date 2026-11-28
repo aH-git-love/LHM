@@ -307,7 +307,6 @@ class ExtractState(private val context: Context) {
 }
 
 private val filterLabels = listOf("全部", "boot", ".img", "payload", "super")
-private val filterLabels = listOf("全部", "boot", ".img", "payload", "super")
 
 @Composable
 fun ExtractScreen(
