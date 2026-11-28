@@ -95,3 +95,7 @@ __pycache__/
 # Local release snapshots and extracted runtime caches.
 # Published release artifacts are tracked explicitly.
 /最终版*/
+
+# 本地编译校验产物（不进仓库）
+/.buildcheck/
+/.artifacts/

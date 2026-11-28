@@ -16,25 +16,14 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".FsActivity"
-            android:exported="false"
-            android:label="浏览文件系统" />
-
-        <activity
-            android:name=".ThemeActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".UiPreviewActivity"
-            android:exported="false" />
 
         <!-- 提取结果分享给其他应用 -->
         <provider

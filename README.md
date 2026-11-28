@@ -4,19 +4,40 @@
 
 | 目录 | 是什么 | 构建 |
 |---|---|---|
-| `app/` | Material 3 界面（Kotlin，`com.lhm.app`），**已经接入镜像提取** | `gradle assembleDebug` |
+| `app/` | Jetpack Compose 界面（`com.lhm.app`，UI 移植自 [MuLing-Tool](https://github.com/muling0721/MuLing-Tool)），**已经接入镜像提取** | `gradle assembleDebug` |
 | `image-extract/` | 直链镜像提取工具（Java，`com.fj.imgextract`） | 见 [image-extract/README.md](image-extract/README.md) |
 
 ---
 
 ## app —— 界面 + 已接入的提取功能
 
-底部导航 5 个页签，第 4 个「镜像提取」是真的能用的页面：
+底部是悬浮胶囊导航，5 个页签，页面可左右滑动切换：
 
 | 页签 | 状态 |
 |---|---|
-| 音频处理 / 视频处理 / 短视频 / 设置 | 纯界面骨架（原有） |
-| **镜像提取** | **已接入 `com.fj.imgextract` 的 22 个内核类** |
+| 音频处理 | 纯界面骨架（NCM 解密 / 格式转换 / 网易云搜索的界面） |
+| 视频处理 | 已接入 `BiliParser`：解析 B 站视频、看分 P、复制视频流地址 |
+| 短视频 | 已接入 `ShortVideoApi`：解析抖音 / 快手分享链接，复制无水印直链 |
+| **镜像提取** | **已接入 `com.fj.imgextract` 的 22 个内核类**（完整功能） |
+| 设置 | 主题与外观、输出目录、GitHub、关于 |
+
+### 界面（移植自 MuLing-Tool）
+
+`app/src/main/java/com/lhm/app/ui/` 是这次从 MuLing-Tool 搬过来的整套视觉与交互：
+
+- **主题**：Material 3 + 5 组预设种子色（湖蓝 / 暮紫 / 森绿 / 樱粉 / 暖橙）、
+  深浅色 / 跟随系统 / Android 12+ 动态取色，`ui/theme/Theme.kt`
+- **背景**：竖向渐变 + 顶部主色光晕，可选自定义背景图（可调模糊强度）
+- **底栏**：悬浮胶囊，`ui/component/FloatingBottomBar.kt`，可点、可左右拖动，
+  指示块弹簧动画跟随；「半透明玻璃 / 纯色」两套样式在主题页里切
+- **通用组件**：`MuLingCard` / `GroupCard` / `SectionHeader` / `IconTile` /
+  `SettingRow` / `SwitchRow` / `ChoiceChips` / `LabeledSlider` / `PrimaryButton`……
+  在 `ui/component/`，卡片不透明度可调（30% ~ 100%）
+- **页面**：`ui/screen/`，镜像提取与文件系统浏览是功能页，其余页签同名对应原来的 XML 界面
+
+与上游的差异：没有引入 `miuix-blur` / Coil，玻璃底栏用「半透明 + 高光描边」实现，
+图片加载用 `contentResolver` / `HttpURLConnection` 手写（`ui/component/Images.kt`），
+依赖只有 Compose BOM + activity-compose + lifecycle-runtime-compose。
 
 安全和加固记录见 [SECURITY.md](SECURITY.md)。
 
@@ -26,7 +47,8 @@
 - 解析后按行列出条目（名称 / 分组 / 大小），复选框多选
 - 快捷过滤：`boot`、`.img`、`payload`、`super`、全部
 - 全选 / 清空 / 反选 / 提取选中，带进度条
-- **可浏览的文件系统**：点单元进分区看目录树，单个文件直接取出来
+- **可浏览的文件系统**：点单元进分区看目录树，单个文件直接取出来；
+  右上角「导出」可整目录递归导出（Compose 子页面，原 `FsActivity`）
 - 支持 `content://`（系统文件选择器选的文件不用先复制，fd 随机读）
 - 提完自动弹分享，可以直接发出去
 
@@ -201,7 +223,7 @@ ImgExtract.exe gui super.img --search boot
 
 解析、提取、目录导出都能中途取消，两端同一套语义：
 
-- 手机端 `ExtractFragment.cancelWork()`：`worker.shutdownNow()` + `cancelled` 标记
+- 手机端 `ExtractState.cancel()`：`job.cancel()` + 代数标记（旧协程的回调直接丢弃）
 - 桌面端 `DesktopGui.cancelWork()`：`cancelled` 标记 + `SwingWorker.cancel()`
 - 逐项检查标记，日志区分「完成」和「已取消」
 
