@@ -36,12 +36,9 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$(dirname "$SDKMGR")" >> "$GITHUB_PATH"
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-          echo "--- installed ---"
-          "$SDKMGR" --list_installed || true
-          echo "--- try install ---"
-          "$SDKMGR" --install "platforms;android-37" "build-tools;36.1.0" || \
-            echo "::warning::sdkmanager 装不上 android-37/36.1.0，改用 runner 预装版本"
-          echo "--- after ---"
+          # 新版 SDK 里平台包叫 android-37.0；runner 一般已预装，装不上就沿用
+          "$SDKMGR" --install "platforms;android-37.0" "build-tools;36.1.0" || \
+            echo "::warning::sdkmanager 未安装 android-37.0 / build-tools 36.1.0，使用 runner 预装版本"
           ls "$SDK_ROOT/platforms" || true
           ls "$SDK_ROOT/build-tools" || true
 
