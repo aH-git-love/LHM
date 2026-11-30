@@ -1,14 +1,9 @@
 package com.lhm.app
 
 import android.app.Application
-import com.google.android.material.color.DynamicColors
 
 /**
- * 应用入口：Android 12+ 启用 Material You 动态取色。
+ * 应用入口。动态取色 / 深浅色都在 Compose 主题里处理，
+ * 这里不再套 Material Components 的 DynamicColors。
  */
-class App : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        DynamicColors.applyToActivitiesIfAvailable(this)
-    }
-}
+class App : Application()

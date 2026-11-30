@@ -4,41 +4,65 @@
 
 | 目录 | 是什么 | 构建 |
 |---|---|---|
-| `app/` | Material 3 界面（Kotlin，`com.lhm.app`），**已经接入镜像提取** | `gradle assembleDebug` |
+| `app/` | Jetpack Compose 界面（`com.lhm.app`，UI 完全照搬 [MuLing-Tool](https://github.com/muling0721/MuLing-Tool)），**只有镜像提取 + 设置两页** | `./gradlew assembleDebug` |
 | `image-extract/` | 直链镜像提取工具（Java，`com.fj.imgextract`） | 见 [image-extract/README.md](image-extract/README.md) |
 
 ---
 
-## app —— 界面 + 已接入的提取功能
+## app —— 镜像提取（界面完全照搬 MuLing-Tool）
 
-底部导航 5 个页签，第 4 个「镜像提取」是真的能用的页面：
+`app/` 的界面、主题、组件、底栏全部来自 [MuLing-Tool](https://github.com/muling0721/MuLing-Tool)，
+只换了包名；功能只保留镜像提取与设置两页：
 
-| 页签 | 状态 |
+| 页签 | 内容 |
 |---|---|
-| 音频处理 / 视频处理 / 短视频 / 设置 | 纯界面骨架（原有） |
-| **镜像提取** | **已接入 `com.fj.imgextract` 的 22 个内核类** |
+| **镜像提取** | 解析镜像 / 批量提取 / 文件系统浏览（完整功能，内核同 `image-extract`） |
+| 设置 | 主题与外观、液态玻璃底栏开关、GitHub、版本、功能说明 |
 
-安全和加固记录见 [SECURITY.md](SECURITY.md)。
+音频处理 / 视频处理 / 短视频三页及其解析器（`BiliParser`、`ShortVideoApi`）已移除，
+对应的权限、布局与菜单资源也一并删掉。
 
 镜像提取页能干什么：
 
 - 输入直链 URL，或点「本地文件」用系统文件选择器挑镜像
 - 解析后按行列出条目（名称 / 分组 / 大小），复选框多选
 - 快捷过滤：`boot`、`.img`、`payload`、`super`、全部
-- 全选 / 清空 / 反选 / 提取选中，带进度条
+- 全选 / 清空 / 反选 / 提取选中，带进度条，可随时取消
 - **可浏览的文件系统**：点单元进分区看目录树，单个文件直接取出来
+- 右上角「导出本目录」整目录递归导出，可分享上次导出
 - 支持 `content://`（系统文件选择器选的文件不用先复制，fd 随机读）
 - 提完自动弹分享，可以直接发出去
 
 内核和桌面版**完全同源**（同一个 `DesktopCore.java`），解析结果一致。
 
-构建（注意仓库路径含中文时需要 `android.overridePathCheck=true`，已在 `gradle.properties` 里）：
+### 界面
+
+从 MuLing 直接搬过来的东西（`app/src/main/java/com/lhm/app/ui/`）：
+
+- `theme/Theme.kt`：Material 3 + 5 组预设种子色、深浅色 / 跟随系统 / 动态取色
+- `component/FloatingBottomBar.kt` + `component/liquid/*` + `component/miuix/*`：
+  可拖动、边缘折射、重力高光的液态玻璃底栏（`miuix-blur`，Android 13+ 生效，
+  低版本或关掉开关自动退回纯色）
+- `component/{Background,Surfaces,Controls,NavBar}.kt`：
+  渐变+光晕背景、自定义背景图与模糊、大圆角卡片、图标底座、胶囊控件、轻提示
+- `AppState.kt`：主题色、卡片不透明度、玻璃开关、背景图等偏好
+- `screen/SettingsScreen.kt`：设置页与「主题与外观」子页
+
+提取页与文件系统浏览页用同一套组件写成（`screen/ExtractScreen.kt`、`screen/FsScreen.kt`），
+解析仍然跑 `com.fj.imgextract` 的 Java 内核。
+
+### 构建
+
+需要 JDK 21、Android SDK Platform 37、Build-Tools 36.1.0（仓库自带 Gradle 9.8 wrapper）：
 
 ```bash
 echo "sdk.dir=<你的 Android SDK 路径>" > local.properties
-gradle assembleDebug
-# 产物: app/build/outputs/apk/debug/LHM-v1.0.0.apk
+./gradlew assembleDebug
+# 产物: app/build/outputs/apk/debug/app-debug.apk
 ```
+
+工具链：AGP 9.4.1、Kotlin 2.4.20（Compose 编译器插件）、Compose BOM 2026.09.00、
+minSdk 24 / targetSdk 37。
 
 ---
 
@@ -201,7 +225,7 @@ ImgExtract.exe gui super.img --search boot
 
 解析、提取、目录导出都能中途取消，两端同一套语义：
 
-- 手机端 `ExtractFragment.cancelWork()`：`worker.shutdownNow()` + `cancelled` 标记
+- 手机端 `ExtractState.cancel()`：`job.cancel()` + 代数标记（旧协程的回调直接丢弃）
 - 桌面端 `DesktopGui.cancelWork()`：`cancelled` 标记 + `SwingWorker.cancel()`
 - 逐项检查标记，日志区分「完成」和「已取消」
 
